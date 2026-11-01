@@ -127,12 +127,10 @@ export class Support {
   }
 
   protected async loadMine(): Promise<void> {
-    const email = this.form.controls.email.value || this.auth.currentUser()?.email || '';
-    if (!email) return;
     this.listLoading.set(true);
     this.listError.set('');
     try {
-      this.list.set(await this.tickets.mine(email));
+      this.list.set(await this.tickets.mine());
     } catch (error) {
       this.listError.set((error as Error).message);
     } finally {
@@ -220,7 +218,6 @@ export class Support {
         fullName: this.form.controls.fullName.value || profile.displayName || '',
         email: before || profile.email || '',
       });
-      if (!before && profile.email) await this.loadMine();
     } catch {
       // Profil okunamazsa form elle doldurulabilir.
     }

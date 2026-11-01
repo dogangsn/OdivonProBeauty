@@ -19,12 +19,9 @@ export class SupportTicketService {
     return this.call(() => this.api.request<SupportTicket>('GET', `support/tickets/track/${code}`));
   }
 
-  async mine(email: string): Promise<SupportTicket[]> {
-    if (!email.trim()) return [];
-    const query = encodeURIComponent(email.trim().toLowerCase());
-    return this.call(() =>
-      this.api.request<SupportTicket[]>('GET', `support/tickets/my-tickets?email=${query}`),
-    );
+  /** Giriş yapan kullanıcının talepleri; API kişiyi oturumdan tanır. */
+  async mine(): Promise<SupportTicket[]> {
+    return this.call(() => this.api.request<SupportTicket[]>('GET', 'support/tickets/my-tickets'));
   }
 
   private async call<T>(run: () => Observable<ApiSuccess<T>>): Promise<T> {

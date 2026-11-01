@@ -41,9 +41,9 @@ describe('SupportTicketService', () => {
     expect((await promise).id).toBe('TK-2026-111111');
   });
 
-  it('lists my tickets by email', async () => {
-    const promise = service.mine('Ayse@Example.com');
-    const req = http.expectOne(`${root}/support/tickets/my-tickets?email=ayse%40example.com`);
+  it('lists my tickets without sending an email', async () => {
+    const promise = service.mine();
+    const req = http.expectOne(`${root}/support/tickets/my-tickets`);
     req.flush({ success: true, data: [] });
     expect(await promise).toEqual([]);
   });

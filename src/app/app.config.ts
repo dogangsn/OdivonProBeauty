@@ -13,6 +13,7 @@ import { provideTranslateHttpLoader } from '@ngx-translate/http-loader';
 import { provideCharts, withDefaultRegisterables } from 'ng2-charts';
 import { authInterceptor } from './core/auth-interceptor';
 import { loadingInterceptor } from './core/loading/loading.interceptor';
+import { subscriptionInterceptor } from './core/subscription/subscription.interceptor';
 import { VersionService } from './core/version/version.service';
 import { AnalyticsService } from './core/consent/analytics.service';
 import { SeoTitleStrategy } from './core/seo/seo-title-strategy';
@@ -31,7 +32,7 @@ export const appConfig: ApplicationConfig = {
     provideAppInitializer(() => {
       inject(AnalyticsService);
     }),
-    provideHttpClient(withInterceptors([loadingInterceptor, authInterceptor])),
+    provideHttpClient(withInterceptors([loadingInterceptor, authInterceptor, subscriptionInterceptor])),
     provideCharts(withDefaultRegisterables()),
     provideTranslateService({
       fallbackLang: 'tr',

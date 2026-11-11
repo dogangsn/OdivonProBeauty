@@ -1,15 +1,17 @@
 import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { SubscriptionService } from './subscription.service';
+
+const STATUS = /\/beauty\/saas-billing\/status$/;
 
 describe('SubscriptionService', () => {
   let service: SubscriptionService;
+  let http: HttpTestingController;
 
-  beforeEach(() => {
-    localStorage.clear();
+  function setup(): void {
     TestBed.configureTestingModule({
       providers: [
         SubscriptionService,
@@ -22,48 +24,84 @@ describe('SubscriptionService', () => {
       ],
     });
     service = TestBed.inject(SubscriptionService);
-  });
+    http = TestBed.inject(HttpTestingController);
+  }
 
-  it('initializes with a default 14-day trial in an unlocked state', () => {
-    expect(service.state().membershipStatus).toBe('trial');
-    expect(service.state().daysLeft).toBe(14);
+  const flushStatus = (data: Record<string, unknown>) =>
+    http.expectOne((req) => STATUS.test(req.url)).flush({ success: true, data });
+
+  beforeEach(() => localStorage.clear());
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('does not invent a local 14-day trial before MainApi answers', () => {
+    setup();
+    expect(service.loaded()).toBe(false);
     expect(service.isLocked()).toBe(false);
-    expect(service.isInTrial()).toBe(true);
-  });
-
-  it('locks the tenant when simulating trial expiration', async () => {
-    await service.expireTrialSimulate();
-    expect(service.state().membershipStatus).toBe('expired');
-    expect(service.state().daysLeft).toBe(0);
-    expect(service.isLocked()).toBe(true);
     expect(service.isInTrial()).toBe(false);
+    expect(service.daysLeft()).not.toBe(14);
   });
 
-  it('unlocks the tenant and records an invoice upon subscription', async () => {
-    // First lock it
-    await service.expireTrialSimulate();
+  it('locks an expired center with the days MainApi reports (management panel source)', async () => {
+    setup();
+    flushStatus({
+      membershipStatus: 'expired',
+      subscriptionEndsAt: '2026-11-04T00:00:00.000Z',
+      daysLeft: -8,
+      inGrace: false,
+    });
+    await Promise.resolve();
+    expect(service.loaded()).toBe(true);
     expect(service.isLocked()).toBe(true);
-
-    // Now subscribe to pro yearly
-    const result = await service.subscribe('pro', 'yearly', 'Dr. Özge Güzellik');
-    expect(result.success).toBe(true);
-    expect(result.receiptNo).toContain('ODV-SUB-');
-
-    expect(service.isLocked()).toBe(false);
-    expect(service.state().membershipStatus).toBe('active');
-    expect(service.state().billingCycle).toBe('yearly');
-    expect(service.state().planId).toBe('pro');
-    expect(service.invoices().length).toBeGreaterThan(0);
-    expect(service.invoices()[0]?.receiptNo).toBe(result.receiptNo);
+    expect(service.daysLeft()).toBe(-8);
+    expect(service.canAccessRoute('/appointments')).toBe(false);
+    expect(service.canAccessRoute('/subscription')).toBe(true);
   });
 
-  it('resets trial back to 14 days and unlocks', async () => {
-    await service.expireTrialSimulate();
+  it('ignores an old browser-made trial and asks MainApi instead', async () => {
+    localStorage.setItem(
+      'odivon_beauty_subscription',
+      JSON.stringify({
+        membershipStatus: 'trial',
+        daysLeft: 14,
+        isLocked: false,
+        trialEndsAt: '2099-01-01T00:00:00Z',
+      }),
+    );
+    setup();
+    expect(service.loaded()).toBe(false);
+    flushStatus({ membershipStatus: 'expired', daysLeft: -8 });
+    await Promise.resolve();
     expect(service.isLocked()).toBe(true);
+  });
 
-    await service.resetTrialSimulate();
+  it('keeps the panel open during the grace period and shows it', async () => {
+    setup();
+    flushStatus({ membershipStatus: 'active', daysLeft: -1, inGrace: true });
+    await Promise.resolve();
     expect(service.isLocked()).toBe(false);
-    expect(service.state().membershipStatus).toBe('trial');
-    expect(service.state().daysLeft).toBe(14);
+    expect(service.statusBadge().text).toContain('ek süre');
+  });
+
+  it('locks immediately when an API call is refused with SUBSCRIPTION_REQUIRED', () => {
+    setup();
+    service.markExpired();
+    expect(service.isLocked()).toBe(true);
+  });
+
+  it('does not unlock when MainApi refuses the subscription', async () => {
+    setup();
+    flushStatus({ membershipStatus: 'expired', daysLeft: -8 });
+    await Promise.resolve();
+    const pending = service.subscribe('pro', 'yearly', 'Dr. Özge');
+    http
+      .expectOne((req) => req.url.endsWith('/beauty/saas-billing/subscribe'))
+      .flush(
+        { error: { message: 'Demo abonelik aktivasyonu kapalıdır' } },
+        { status: 400, statusText: 'Bad Request' },
+      );
+    const result = await pending;
+    expect(result.success).toBe(false);
+    expect(result.message).toContain('kapalıdır');
+    expect(service.isLocked()).toBe(true);
   });
 });

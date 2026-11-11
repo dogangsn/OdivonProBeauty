@@ -9,6 +9,7 @@ import {
   SubscriptionPlanId,
 } from '../../core/subscription/subscription.model';
 import { SubscriptionService } from '../../core/subscription/subscription.service';
+import { environment } from '../../../environments/environment';
 
 registerLocaleData(localeTr);
 
@@ -21,6 +22,8 @@ registerLocaleData(localeTr);
 export class Subscription {
   protected readonly subService = inject(SubscriptionService);
   private readonly router = inject(Router);
+  protected readonly showSimulator = Boolean(environment.showBillingSimulator);
+  protected readonly paymentError = signal('');
 
   // Billing cycle selection: monthly vs yearly
   protected readonly selectedCycle = signal<SubscriptionCycle>('monthly');
@@ -76,6 +79,7 @@ export class Subscription {
   protected openCheckout(plan: SubscriptionPlan): void {
     this.selectedPlanForCheckout.set(plan);
     this.paymentSuccess.set(false);
+    this.paymentError.set('');
     this.checkoutModalOpen.set(true);
   }
 
@@ -141,8 +145,13 @@ export class Subscription {
         this.cardHolder()
       );
 
-      this.generatedReceiptNo.set(res.receiptNo);
       this.threeDSecureModalOpen.set(false);
+      if (!res.success) {
+        this.paymentError.set(res.message ?? 'Abonelik başlatılamadı.');
+        return;
+      }
+      this.paymentError.set('');
+      this.generatedReceiptNo.set(res.receiptNo);
       this.paymentSuccess.set(true);
     } catch {
       // Handled

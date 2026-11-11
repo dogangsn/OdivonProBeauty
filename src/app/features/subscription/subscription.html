@@ -1,5 +1,6 @@
 <div class="subscription-page min-h-screen p-4 sm:p-6 lg:p-8 space-y-8 max-w-7xl mx-auto">
-  <!-- Top Testing & Simulation Bar -->
+  <!-- Top Testing & Simulation Bar (development builds only) -->
+  @if (showSimulator) {
   <div class="simulation-bar flex flex-wrap items-center justify-between gap-4 p-4 rounded-2xl bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 border border-indigo-500/30 text-white shadow-xl">
     <div class="flex items-center gap-3">
       <span class="w-9 h-9 rounded-xl bg-indigo-500/20 text-indigo-400 flex items-center justify-center font-bold">
@@ -45,6 +46,7 @@
       </button>
     </div>
   </div>
+  }
 
   <!-- Locked Paywall Alert Banner (Shown when locked) -->
   @if (subService.isLocked()) {
@@ -61,7 +63,7 @@
               Abonelik Süreniz Doldu & Menüler Kilitlendi
             </div>
             <h1 class="text-xl sm:text-2xl font-black text-white tracking-tight">
-              14 Günlük Ücretsiz Deneme Süreniz Sona Erdi
+              {{ subService.state().trialEndsAt && !subService.state().subscriptionEndsAt ? 'Ücretsiz Deneme Süreniz Sona Erdi' : 'Abonelik Süreniz Sona Erdi' }}
             </h1>
             <p class="text-sm text-slate-300 max-w-2xl mt-1.5 leading-relaxed">
               Salon yönetim operasyonlarınıza (Randevu Takvimi, Müşteri CRM Kartları, Cilt & Seans Takibi, Kasa ve Tahsilatlar) kesintisiz devam edebilmek için lütfen işletmenize uygun bir paket seçip ödeme işlemini tamamlayınız.
@@ -73,6 +75,9 @@
           <div class="p-3 rounded-2xl bg-slate-900/80 border border-rose-500/30 text-center w-full md:w-44">
             <div class="text-[10px] uppercase font-bold text-slate-400">Kalan Erişim</div>
             <div class="text-2xl font-black text-rose-400 font-mono">0 GÜN</div>
+            @if (subService.state().subscriptionEndsAt) {
+              <div class="text-[10px] text-slate-400 mt-0.5">Bitiş: {{ subService.state().subscriptionEndsAt | date: 'dd.MM.yyyy' }}</div>
+            }
             <div class="text-[10px] text-rose-300 font-semibold mt-0.5">Ödeme Bekleniyor</div>
           </div>
         </div>
@@ -106,8 +111,10 @@
               </span>
             </div>
             <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              @if (subService.isInTrial()) {
-                14 günlük deneme sürümünüzün keyfini çıkarıyorsunuz. Tüm OdivonPro özellikleri tam erişime açıktır.
+              @if (subService.state().inGrace) {
+                Abonelik süreniz doldu; ek süre bitince menüler kilitlenecek. Kesintisiz kullanım için paketinizi yenileyin.
+              } @else if (subService.isInTrial()) {
+                Deneme sürümünüzün keyfini çıkarıyorsunuz. Tüm OdivonPro özellikleri tam erişime açıktır.
               } @else {
                 Aboneliğiniz aktif durumdadır. Tüm şube ve uzman limitleriniz geçerlidir.
               }
@@ -119,7 +126,7 @@
           <div class="px-4 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-center min-w-28">
             <div class="text-[10px] font-bold uppercase text-slate-400">Kalan Süre</div>
             <div class="text-xl font-black text-indigo-600 dark:text-indigo-400 font-mono">
-              {{ subService.daysLeft() }} Gün
+              {{ subService.daysLeft() < 0 ? 'Doldu' : subService.daysLeft() + ' Gün' }}
             </div>
           </div>
 
@@ -409,6 +416,11 @@
 
         <!-- Modal Body -->
         <div class="p-6 overflow-y-auto space-y-6 flex-1">
+          @if (paymentError()) {
+            <div role="alert" class="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-sm text-rose-700 dark:text-rose-300">
+              {{ paymentError() }}
+            </div>
+          }
           <!-- Success State -->
           @if (paymentSuccess()) {
             <div class="text-center py-8 space-y-4 animate-fade-in">

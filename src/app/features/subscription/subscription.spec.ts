@@ -1,5 +1,5 @@
 import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { describe, expect, it } from 'vitest';
@@ -66,9 +66,12 @@ describe('Subscription Component', () => {
     expect(component['cardBrand']()).toBe('troy');
   });
 
-  it('completes 3D secure subscription and unlocks service', async () => {
-    // Start with locked state
-    await subService.expireTrialSimulate();
+  it('unlocks only after MainApi records the subscription', async () => {
+    const http = TestBed.inject(HttpTestingController);
+    http
+      .match((req) => req.url.endsWith('/beauty/saas-billing/status'))
+      .forEach((req) => req.flush({ success: true, data: { membershipStatus: 'expired', daysLeft: -8 } }));
+    await Promise.resolve();
     expect(subService.isLocked()).toBe(true);
 
     const proPlan = subService.plans.find((p) => p.id === 'pro')!;
@@ -76,10 +79,18 @@ describe('Subscription Component', () => {
     component['setCycle']('monthly');
     component['otpCode'].set('549182');
 
-    await component['confirmOtpAndSubscribe']();
+    const done = component['confirmOtpAndSubscribe']();
+    http
+      .expectOne((req) => req.url.endsWith('/beauty/saas-billing/subscribe'))
+      .flush({ success: true, data: { receiptNo: 'ODV-20261111-ABCD1234' } });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    http
+      .expectOne((req) => req.url.endsWith('/beauty/saas-billing/status'))
+      .flush({ success: true, data: { membershipStatus: 'active', daysLeft: 30 } });
+    await done;
 
     expect(component['paymentSuccess']()).toBe(true);
-    expect(component['generatedReceiptNo']()).toContain('ODV-SUB-');
+    expect(component['generatedReceiptNo']()).toContain('ODV-');
     expect(subService.isLocked()).toBe(false);
   });
 });

@@ -1,4 +1,6 @@
 export const environment = {
+  /** SaaS test console on the subscription page (locks/unlocks the trial). Never for customers. */
+  showBillingSimulator: true,
   apiBaseUrl: 'https://mainapi.odivon.com/api/v1',
   firebase: {
     apiKey: 'AIzaSyAu1u-wKeR9RQBhp6lqUvo64ZbQ5fNDIGg',

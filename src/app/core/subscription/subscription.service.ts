@@ -64,16 +64,13 @@ interface SaasPaymentsResponse {
   data?: SaasPaymentApiItem[];
 }
 
-function createDefaultTrialState(): TenantSubscriptionState {
-  const now = new Date();
-  const trialDays = 14;
-  const trialEnds = new Date(now.getTime() + trialDays * 24 * 60 * 60 * 1000);
-
+/** Shown until MainApi answers; it never unlocks or locks anything on its own. */
+function createUnknownState(): TenantSubscriptionState {
   return {
-    membershipStatus: 'trial',
-    trialEndsAt: trialEnds.toISOString(),
+    membershipStatus: 'active',
+    trialEndsAt: null,
     subscriptionEndsAt: null,
-    daysLeft: trialDays,
+    daysLeft: 0,
     isLocked: false,
     planId: 'pro',
     billingCycle: 'monthly',
@@ -82,50 +79,27 @@ function createDefaultTrialState(): TenantSubscriptionState {
   };
 }
 
-function loadStoredState(): TenantSubscriptionState {
+/**
+ * Last state MainApi returned (cached for an offline start). A state this browser made up by
+ * itself, such as the old local 14-day trial, is ignored: only the server decides.
+ */
+function loadStoredState(): TenantSubscriptionState | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as TenantSubscriptionState;
-      const nowMs = Date.now();
-      if (parsed.membershipStatus === 'trial' && parsed.trialEndsAt) {
-        const endMs = Date.parse(parsed.trialEndsAt);
-        if (Number.isFinite(endMs)) {
-          const diffDays = Math.ceil((endMs - nowMs) / (24 * 60 * 60 * 1000));
-          parsed.daysLeft = Math.max(0, diffDays);
-          parsed.isLocked = parsed.daysLeft <= 0;
-          if (parsed.isLocked) {
-            parsed.membershipStatus = 'expired';
-          }
-        }
-      } else if (parsed.membershipStatus === 'active' && parsed.subscriptionEndsAt) {
-        const endMs = Date.parse(parsed.subscriptionEndsAt);
-        if (Number.isFinite(endMs)) {
-          const diffDays = Math.ceil((endMs - nowMs) / (24 * 60 * 60 * 1000));
-          parsed.daysLeft = Math.max(0, diffDays);
-          parsed.isLocked = diffDays < -3;
-          if (parsed.isLocked) {
-            parsed.membershipStatus = 'expired';
-          }
-        }
-      } else if (parsed.membershipStatus === 'expired') {
-        parsed.isLocked = true;
-        parsed.daysLeft = 0;
-      }
-      return parsed;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as TenantSubscriptionState & { source?: string };
+    if (parsed.source !== 'server') {
+      localStorage.removeItem(STORAGE_KEY);
+      return null;
     }
+    return parsed;
   } catch {
-    // Ignore JSON errors
+    return null;
   }
-
-  const def = createDefaultTrialState();
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(def));
-  } catch {
-    // Storage unavailable
-  }
-  return def;
 }
+
+/** Re-reads the status from MainApi at most this often while the panel is navigated. */
+const STATUS_TTL_MS = 60_000;
 
 function loadStoredInvoices(): SaasInvoiceRecord[] {
   try {
@@ -144,8 +118,14 @@ export class SubscriptionService {
   private readonly apiBaseUrl = environment.apiBaseUrl.replace(/\/$/, '');
 
   private readonly plansSignal = signal<readonly SubscriptionPlan[]>(SAAS_BEAUTY_PLANS);
-  private readonly stateSignal = signal<TenantSubscriptionState>(loadStoredState());
+  private readonly stored = loadStoredState();
+  private readonly stateSignal = signal<TenantSubscriptionState>(
+    this.stored ?? createUnknownState(),
+  );
   private readonly invoicesSignal = signal<SaasInvoiceRecord[]>(loadStoredInvoices());
+  private readonly loadedSignal = signal(this.stored !== null);
+  private statusRequest: Promise<void> | null = null;
+  private statusLoadedAt = 0;
 
   get plans(): readonly SubscriptionPlan[] {
     return this.plansSignal();
@@ -153,10 +133,12 @@ export class SubscriptionService {
 
   readonly state = this.stateSignal.asReadonly();
   readonly invoices = this.invoicesSignal.asReadonly();
+  /** True once MainApi (or its cached answer) told us the status. */
+  readonly loaded = this.loadedSignal.asReadonly();
 
   readonly isLocked = computed(() => {
     const st = this.stateSignal();
-    return st.isLocked || st.membershipStatus === 'expired' || (st.daysLeft <= 0 && st.membershipStatus === 'trial');
+    return st.isLocked || st.membershipStatus === 'expired' || st.membershipStatus === 'cancelled';
   });
 
   readonly isInTrial = computed(() => {
@@ -164,6 +146,7 @@ export class SubscriptionService {
     return st.membershipStatus === 'trial' && !this.isLocked();
   });
 
+  /** Whole days left (negative once the end date has passed), as MainApi counts them. */
   readonly daysLeft = computed(() => this.stateSignal().daysLeft);
 
   readonly activePlan = computed<SubscriptionPlan>(() => {
@@ -173,14 +156,28 @@ export class SubscriptionService {
 
   readonly statusBadge = computed(() => {
     const st = this.stateSignal();
+    if (!this.loadedSignal()) {
+      return { text: 'Abonelik bilgisi yükleniyor', color: 'slate', icon: 'schedule' };
+    }
     if (this.isLocked()) {
       return { text: 'Süresi Doldu (Kilitli)', color: 'rose', icon: 'lock' };
     }
+    if (st.inGrace) {
+      return { text: 'Süresi doldu, ek süre içinde', color: 'amber', icon: 'warning' };
+    }
     if (st.membershipStatus === 'trial') {
-      return { text: `14 Günlük Deneme (${st.daysLeft} gün kaldı)`, color: 'amber', icon: 'hourglass_top' };
+      return {
+        text: `Deneme Sürümü (${Math.max(0, st.daysLeft)} gün kaldı)`,
+        color: 'amber',
+        icon: 'hourglass_top',
+      };
     }
     if (st.membershipStatus === 'active') {
-      return { text: `Aktif Abonelik (${st.daysLeft} gün kaldı)`, color: 'emerald', icon: 'verified' };
+      return {
+        text: `Aktif Abonelik (${Math.max(0, st.daysLeft)} gün kaldı)`,
+        color: 'emerald',
+        icon: 'verified',
+      };
     }
     return { text: 'Bekliyor', color: 'slate', icon: 'schedule' };
   });
@@ -194,8 +191,27 @@ export class SubscriptionService {
    */
   refreshAll(): void {
     this.syncWithBackendPlans();
-    this.syncWithBackendStatus();
+    void this.syncWithBackendStatus();
     this.syncWithBackendPayments();
+  }
+
+  /**
+   * Resolves once the status is known. Route guards await it, so an expired center is locked on
+   * its first page load instead of after a stale local value let it in.
+   */
+  async ensureFresh(): Promise<void> {
+    if (Date.now() - this.statusLoadedAt < STATUS_TTL_MS) return;
+    const request = this.syncWithBackendStatus();
+    // A cached answer is good enough to route on; the fresh one updates the menus when it lands.
+    if (!this.loadedSignal()) await request;
+  }
+
+  /** MainApi refused a request with SUBSCRIPTION_REQUIRED: lock the panel right away. */
+  markExpired(): void {
+    const current = this.stateSignal();
+    if (this.isLocked()) return;
+    this.saveState({ ...current, membershipStatus: 'expired', isLocked: true, inGrace: false });
+    this.loadedSignal.set(true);
   }
 
   /**
@@ -236,39 +252,49 @@ export class SubscriptionService {
   }
 
   /**
-   * Syncs subscription status and remaining days from MainApi.
+   * Syncs subscription status and remaining days from MainApi (`/beauty/saas-billing/status`,
+   * the same tenant fields the management panel edits).
    */
-  syncWithBackendStatus(): void {
-    firstValueFrom(
+  syncWithBackendStatus(): Promise<void> {
+    if (this.statusRequest) return this.statusRequest;
+    this.statusRequest = firstValueFrom(
       this.http.get<SaasStatusResponse>(`${this.apiBaseUrl}/beauty/saas-billing/status`),
     )
       .then((res) => {
         const statusData = res?.data ?? (res as unknown as SaasStatusResponse['data']);
-        if (statusData && statusData.membershipStatus) {
-          const current = this.stateSignal();
-          const rawDays = typeof statusData.daysLeft === 'number' ? statusData.daysLeft : 0;
-          const isExp =
-            statusData.membershipStatus === 'expired' ||
-            (rawDays <= 0 && statusData.membershipStatus === 'trial');
-          const daysLeft = Math.max(0, rawDays);
-
-          const updated: TenantSubscriptionState = {
-            ...current,
-            membershipStatus: isExp
-              ? 'expired'
-              : (statusData.membershipStatus as TenantSubscriptionState['membershipStatus']),
-            subscriptionEndsAt: statusData.subscriptionEndsAt ?? current.subscriptionEndsAt,
-            trialEndsAt: statusData.trialEndsAt ?? current.trialEndsAt,
-            daysLeft,
-            isLocked: isExp,
-            inGrace: Boolean(statusData.inGrace),
-          };
-          this.saveState(updated);
-        }
+        if (statusData && statusData.membershipStatus) this.applyServerStatus(statusData);
       })
       .catch(() => {
-        // Offline fallback
+        // Offline: keep the last server answer. The API still refuses data of an expired center.
+      })
+      .finally(() => {
+        this.statusRequest = null;
       });
+    return this.statusRequest;
+  }
+
+  /** A fresh read after a change (an in-flight read may predate it). */
+  private async reloadStatus(): Promise<void> {
+    await this.statusRequest;
+    await this.syncWithBackendStatus();
+  }
+
+  private applyServerStatus(statusData: NonNullable<SaasStatusResponse['data']>): void {
+    const current = this.stateSignal();
+    const status = statusData.membershipStatus as TenantSubscriptionState['membershipStatus'];
+    const isExp = status === 'expired' || status === 'cancelled';
+    const updated: TenantSubscriptionState = {
+      ...current,
+      membershipStatus: status,
+      subscriptionEndsAt: statusData.subscriptionEndsAt ?? null,
+      trialEndsAt: statusData.trialEndsAt ?? null,
+      daysLeft: typeof statusData.daysLeft === 'number' ? statusData.daysLeft : 0,
+      isLocked: isExp,
+      inGrace: Boolean(statusData.inGrace),
+    };
+    this.statusLoadedAt = Date.now();
+    this.loadedSignal.set(true);
+    this.saveState(updated);
   }
 
   /**
@@ -308,7 +334,7 @@ export class SubscriptionService {
   private saveState(updated: TenantSubscriptionState): void {
     this.stateSignal.set(updated);
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...updated, source: 'server' }));
     } catch {
       // Ignore storage errors
     }
@@ -324,108 +350,44 @@ export class SubscriptionService {
   }
 
   /**
-   * Subscribe and activate plan via backend API.
+   * Subscribe and activate a plan via MainApi. Nothing is unlocked locally: the panel only opens
+   * once MainApi has recorded the period and reports it in the status.
    */
   async subscribe(
     planId: SubscriptionPlanId,
     cycle: SubscriptionCycle,
     cardHolderName = 'Güzellik Merkezi Sahibi',
-  ): Promise<{ success: boolean; receiptNo: string }> {
-    const plan = this.plans.find((p) => p.id === planId) ?? this.plans[1] ?? SAAS_BEAUTY_PLANS[1];
-    const now = new Date();
-    const periodMonths = cycle === 'yearly' ? 12 : 1;
-    const endsAt = new Date(now.getFullYear(), now.getMonth() + periodMonths, now.getDate());
-    const amount = cycle === 'yearly' ? plan.yearlyPrice : plan.monthlyPrice;
-    const randomHex = Math.random().toString(36).substring(2, 8).toUpperCase();
-    const receiptNo = `ODV-SUB-${now.toISOString().slice(0, 10).replace(/-/g, '')}-${randomHex}`;
-
-    firstValueFrom(
-      this.http.post<{ success: boolean; data?: { receiptNo?: string } }>(
-        `${this.apiBaseUrl}/beauty/saas-billing/subscribe`,
-        {
-          planId,
-          billingCycle: cycle,
-          cardHolderName,
-        },
-      ),
-    )
-      .then(() => {
-        this.syncWithBackendStatus();
-        this.syncWithBackendPayments();
-      })
-      .catch(() => {});
-
-    const newState: TenantSubscriptionState = {
-      membershipStatus: 'active',
-      trialEndsAt: null,
-      subscriptionEndsAt: endsAt.toISOString(),
-      daysLeft: cycle === 'yearly' ? 365 : 30,
-      isLocked: false,
-      planId,
-      billingCycle: cycle,
-      inGrace: false,
-      lastPayment: {
-        receiptNo,
-        paidAt: now.toISOString(),
-        amount,
-        planName: plan.name,
-        cycle,
-      },
-    };
-
-    this.saveState(newState);
-
-    const newInvoice: SaasInvoiceRecord = {
-      id: `INV-${Date.now()}`,
-      receiptNo,
-      planId,
-      planName: plan.name,
-      billingCycle: cycle,
-      amount,
-      currency: 'TRY',
-      paidAt: now.toISOString(),
-      periodStartsAt: now.toISOString(),
-      periodEndsAt: endsAt.toISOString(),
-      status: 'paid',
-    };
-
-    this.saveInvoices([newInvoice, ...this.invoicesSignal()]);
-    return { success: true, receiptNo };
+  ): Promise<{ success: boolean; receiptNo: string; message?: string }> {
+    try {
+      const res = await firstValueFrom(
+        this.http.post<{ success: boolean; data?: { receiptNo?: string } }>(
+          `${this.apiBaseUrl}/beauty/saas-billing/subscribe`,
+          { planId, billingCycle: cycle, cardHolderName },
+        ),
+      );
+      await this.reloadStatus();
+      this.syncWithBackendPayments();
+      return { success: true, receiptNo: res?.data?.receiptNo ?? '' };
+    } catch (error) {
+      return { success: false, receiptNo: '', message: errorMessage(error) };
+    }
   }
 
-  /**
-   * Test tool: Expire the trial immediately to test the locked menus / paywall flow.
-   */
+  /** Test tool (only where MainApi allows demo billing): ends the trial on the server. */
   async expireTrialSimulate(): Promise<void> {
-    const expiredAt = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    const current = this.stateSignal();
-    const updated: TenantSubscriptionState = {
-      ...current,
-      membershipStatus: 'expired',
-      trialEndsAt: expiredAt,
-      subscriptionEndsAt: null,
-      daysLeft: 0,
-      isLocked: true,
-    };
-    this.saveState(updated);
-
-    firstValueFrom(
+    await firstValueFrom(
       this.http.post(`${this.apiBaseUrl}/beauty/saas-billing/test/expire-trial`, {}),
     ).catch(() => {});
-
+    await this.reloadStatus();
     await this.router.navigateByUrl('/subscription').catch(() => {});
   }
 
-  /**
-   * Test tool: Reset trial back to 14 days.
-   */
+  /** Test tool (only where MainApi allows demo billing): restarts the 14-day trial on the server. */
   async resetTrialSimulate(): Promise<void> {
-    const def = createDefaultTrialState();
-    this.saveState(def);
-
-    firstValueFrom(
+    await firstValueFrom(
       this.http.post(`${this.apiBaseUrl}/beauty/saas-billing/test/reset-trial`, {}),
     ).catch(() => {});
+    await this.reloadStatus();
   }
 
   /**
@@ -435,4 +397,9 @@ export class SubscriptionService {
     if (!this.isLocked()) return true;
     return url.startsWith('/subscription') || url.startsWith('/login') || url.startsWith('/pay');
   }
+}
+
+function errorMessage(error: unknown): string {
+  const body = (error as { error?: { error?: { message?: string }; message?: string } })?.error;
+  return body?.error?.message ?? body?.message ?? 'Abonelik başlatılamadı. Lütfen tekrar deneyin.';
 }

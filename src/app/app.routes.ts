@@ -179,6 +179,12 @@ export const routes: Routes = [
           ),
       },
       {
+        path: 'ai-assistant',
+        title: 'AI Randevu Asistanı',
+        loadComponent: () =>
+          import('./features/ai-assistant/ai-assistant').then((m) => m.AiAssistantPage),
+      },
+      {
         path: 'reports',
         title: 'Raporlar',
         loadComponent: () => import('./features/reports/reports').then((m) => m.Reports),

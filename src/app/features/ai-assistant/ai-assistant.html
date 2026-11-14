@@ -1,0 +1,262 @@
+<app-page-header
+  icon="smart_toy"
+  eyebrow="AI ASİSTAN"
+  title="AI Randevu Asistanı"
+  description="Müşterileriniz 7/24 yazar; asistan hizmetlerinizi, fiyatlarınızı ve boş saatlerinizi görüp randevuyu kendisi oluşturur. Gelen randevular takvime 'Bekleyen' olarak düşer."
+/>
+
+<section class="odv-card p-4 mb-5 flex flex-col sm:flex-row sm:items-center gap-3">
+  <label for="ai-branch" class="text-xs font-bold text-slate-500 dark:text-slate-400">Şube</label>
+  <select
+    id="ai-branch"
+    class="odv-input max-w-xs font-semibold"
+    [value]="branchId()"
+    (change)="changeBranch($event)"
+  >
+    @if (branches.hasValue()) {
+      @for (branch of branches.value(); track branch.id) {
+        <option [value]="branch.id" [selected]="branch.id === branchId()">{{ branch.name }}</option>
+      }
+    }
+  </select>
+</section>
+
+@if (error()) {
+  <p
+    class="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700 dark:bg-rose-950/40 dark:text-rose-300"
+    role="alert"
+  >
+    {{ error() }}
+  </p>
+}
+@if (notice()) {
+  <p
+    class="mb-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+    role="status"
+  >
+    {{ notice() }}
+  </p>
+}
+
+@if (branches.hasValue() && branches.value().length === 0) {
+  <section class="odv-card p-8 text-center text-slate-600 dark:text-slate-300">
+    AI asistanı kullanmak için önce bir şube tanımlayın.
+  </section>
+} @else if (loading()) {
+  <section class="odv-card"><app-loader size="lg" label="Asistan bilgileri yükleniyor…" /></section>
+} @else if (loadError()) {
+  <section class="odv-card p-8 text-center text-rose-700">{{ loadError() }}</section>
+} @else if (status(); as s) {
+  @if (!s.aiConfigured) {
+    <p
+      class="mb-4 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+    >
+      AI servisi henüz sunucuda etkinleştirilmedi. Etkinleşince bu sayfadan test edebilirsiniz.
+    </p>
+  }
+  @if (!s.slug) {
+    <p
+      class="mb-4 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+    >
+      Asistan, online randevu linkinizdeki hizmet ve saatleri kullanır.
+      <a routerLink="/booking-link" class="underline">Önce randevu linkini oluşturun.</a>
+    </p>
+  }
+
+  <div class="grid gap-5 lg:grid-cols-[1fr_420px] lg:items-start">
+    <div class="grid gap-5">
+      <section class="odv-card p-5 grid gap-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-extrabold text-slate-900 dark:text-white">
+              Müşterilere açık
+            </h2>
+            <p class="text-sm text-slate-600 dark:text-slate-300">
+              Açıkken randevu sayfanızda sohbet balonu görünür ve bağlı WhatsApp numaranız
+              yanıtlanır.
+            </p>
+          </div>
+          <button
+            type="button"
+            [class]="s.settings.enabled ? 'odv-btn-secondary' : 'odv-btn-primary'"
+            [disabled]="saving() || !ready()"
+            (click)="toggle()"
+          >
+            <span class="material-symbols-outlined icon-size-4" aria-hidden="true">{{
+              s.settings.enabled ? 'pause_circle' : 'play_circle'
+            }}</span>
+            {{ s.settings.enabled ? 'Kapat' : 'Aç' }}
+          </button>
+        </div>
+        <dl class="grid grid-cols-3 gap-3 text-center">
+          <div class="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60">
+            <dt class="text-xs font-bold text-slate-500 dark:text-slate-400">Bu ay mesaj</dt>
+            <dd class="text-xl font-extrabold text-slate-900 dark:text-white">
+              {{ s.usage.messages }}
+            </dd>
+          </div>
+          <div class="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60">
+            <dt class="text-xs font-bold text-slate-500 dark:text-slate-400">AI randevusu</dt>
+            <dd class="text-xl font-extrabold text-emerald-700 dark:text-emerald-300">
+              {{ s.usage.bookings }}
+            </dd>
+          </div>
+          <div class="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60">
+            <dt class="text-xs font-bold text-slate-500 dark:text-slate-400">Durum</dt>
+            <dd
+              class="text-sm font-extrabold mt-1"
+              [class]="
+                s.settings.enabled ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-500'
+              "
+            >
+              {{ s.settings.enabled ? 'Yayında' : 'Kapalı' }}
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="odv-card p-5 grid gap-3">
+        <label for="ai-instructions" class="text-base font-extrabold text-slate-900 dark:text-white"
+          >Salonunuza özel talimatlar</label
+        >
+        <p class="text-sm text-slate-600 dark:text-slate-300">
+          Kampanyalar, kurallar ve üslup. Örnek: "Kalıcı oje öncesi eski ojenin çıkarılması 15 dk ek
+          süre alır. Bu ay ilk gelen müşteriye %10 indirim var. Otopark yok, karşıdaki AVM'ye park
+          edilebilir."
+        </p>
+        <textarea
+          id="ai-instructions"
+          class="odv-input min-h-32"
+          maxlength="3000"
+          [value]="instructions()"
+          (input)="instructions.set(value($event))"
+        ></textarea>
+        <div class="flex justify-end">
+          <button
+            type="button"
+            class="odv-btn-primary"
+            [disabled]="saving()"
+            (click)="saveInstructions()"
+          >
+            <span class="material-symbols-outlined icon-size-4" aria-hidden="true">save</span>
+            Kaydet
+          </button>
+        </div>
+      </section>
+
+      <section class="odv-card p-5 grid gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-base font-extrabold text-slate-900 dark:text-white">
+            WhatsApp bağlantısı
+          </h2>
+          <span
+            class="odv-badge"
+            [class]="s.whatsapp.number ? 'text-emerald-700' : 'text-slate-500'"
+          >
+            {{ s.whatsapp.number ? 'Bağlı' : 'Bağlı değil' }}
+          </span>
+        </div>
+        @if (!s.whatsapp.configured) {
+          <p class="text-sm text-slate-600 dark:text-slate-300">
+            WhatsApp Business bağlantısı Odivon tarafında kuruluyor. Numaranızı şimdiden
+            kaydedebilirsiniz; kurulum tamamlanınca mesajlar otomatik yanıtlanmaya başlar.
+          </p>
+        }
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div class="grid gap-1">
+            <label for="ai-wa-id" class="text-xs font-bold text-slate-500 dark:text-slate-400"
+              >Phone number ID (Meta)</label
+            >
+            <input
+              id="ai-wa-id"
+              class="odv-input"
+              inputmode="numeric"
+              [value]="phoneNumberId()"
+              (input)="phoneNumberId.set(value($event))"
+            />
+          </div>
+          <div class="grid gap-1">
+            <label for="ai-wa-phone" class="text-xs font-bold text-slate-500 dark:text-slate-400"
+              >Görünen numara</label
+            >
+            <input
+              id="ai-wa-phone"
+              class="odv-input"
+              placeholder="+90 5xx xxx xx xx"
+              [value]="displayPhone()"
+              (input)="displayPhone.set(value($event))"
+            />
+          </div>
+        </div>
+        <div class="flex flex-wrap justify-end gap-2">
+          @if (s.whatsapp.number) {
+            <button
+              type="button"
+              class="odv-btn-secondary"
+              [disabled]="saving()"
+              (click)="unlinkWhatsapp()"
+            >
+              Bağlantıyı kaldır
+            </button>
+          }
+          <button
+            type="button"
+            class="odv-btn-primary"
+            [disabled]="saving()"
+            (click)="linkWhatsapp()"
+          >
+            <span class="material-symbols-outlined icon-size-4" aria-hidden="true">link</span>
+            Numarayı bağla
+          </button>
+        </div>
+        <details class="text-sm text-slate-600 dark:text-slate-300">
+          <summary class="cursor-pointer font-bold">Meta kurulumu için webhook adresi</summary>
+          <div
+            class="mt-2 flex flex-col sm:flex-row gap-2 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60"
+          >
+            <code class="flex-1 break-all text-xs font-semibold">{{ webhookUrl }}</code>
+            <button type="button" class="odv-btn-secondary" (click)="copy(webhookUrl)">
+              Kopyala
+            </button>
+          </div>
+          <p class="mt-2">Abone olunacak alan: <strong>messages</strong>.</p>
+        </details>
+      </section>
+    </div>
+
+    <section class="odv-card flex h-[560px] flex-col overflow-hidden lg:sticky lg:top-4">
+      <div
+        class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 p-3 dark:border-slate-700"
+      >
+        <h2 class="text-base font-extrabold text-slate-900 dark:text-white">Deneme sohbeti</h2>
+        <button type="button" class="odv-btn-secondary" (click)="resetChat()">
+          <span class="material-symbols-outlined icon-size-4" aria-hidden="true">restart_alt</span>
+          Yeni sohbet
+        </button>
+      </div>
+      <label
+        class="flex items-center gap-2 border-b border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+      >
+        <input
+          type="checkbox"
+          [checked]="createBookings()"
+          (change)="createBookings.set(checked($event))"
+        />
+        Gerçek randevu oluştur (kapalıyken saat sadece kontrol edilir)
+      </label>
+      @if (ready()) {
+        <app-ai-chat
+          class="flex-1 min-h-0"
+          [sender]="sendTest"
+          inputId="ai-test-input"
+          title="Deneme sohbeti"
+          placeholder="Müşteriniz gibi yazın: 'Cumartesi öğleden sonra manikür için yer var mı?'"
+        />
+      } @else {
+        <p class="m-auto max-w-xs p-6 text-center text-sm text-slate-500 dark:text-slate-400">
+          Deneme sohbeti, AI servisi etkin ve randevu linki oluşturulmuş olduğunda açılır.
+        </p>
+      }
+    </section>
+  </div>
+}

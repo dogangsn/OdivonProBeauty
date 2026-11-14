@@ -9,6 +9,7 @@ import {
 } from '../../../core/booking/online-booking.service';
 import { Loader } from '../../../shared/loader/loader';
 import { Skeleton } from '../../../shared/loader/skeleton';
+import { AssistantBubble } from '../../ai-assistant/assistant-bubble';
 
 interface DayOption {
   value: string;
@@ -22,7 +23,7 @@ const ANY_STAFF = '';
 /** Public "randevu linki" page: a guest picks service, specialist, day and time, then books. */
 @Component({
   selector: 'app-public-booking',
-  imports: [Skeleton, Loader, RouterLink],
+  imports: [Skeleton, Loader, RouterLink, AssistantBubble],
   templateUrl: './public-booking.html',
   styleUrl: './public-booking.css',
 })

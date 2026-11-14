@@ -140,6 +140,7 @@ export class Shell {
         { key: 'nav.dashboard', icon: 'space_dashboard', route: '/dashboard' },
         { key: 'nav.calendar', icon: 'calendar_month', route: '/appointments' },
         { key: 'nav.bookingLink', icon: 'share', route: '/booking-link' },
+        { key: 'nav.aiAssistant', icon: 'smart_toy', route: '/ai-assistant' },
         { key: 'nav.waitlist', icon: 'hourglass_top', route: '/waitlist' },
       ],
     },

@@ -6,9 +6,10 @@ Yönetim paneli giriş gerektirir ve arama motorlarına kapalıdır. Aşağıdak
 
 ## Ana sayfalar
 
-- [Giriş](https://odivonpro-beauty.pages.dev/login): İşletme sahipleri ve personel için yönetim paneline giriş.
-- [Ücretsiz deneme / Kayıt](https://odivonpro-beauty.pages.dev/register): Güzellik merkezi hesabı oluşturma, 14 gün ücretsiz.
-- [Müşteri portalı](https://odivonpro-beauty.pages.dev/portal): Merkezlerin müşterileri telefon numarasıyla randevu, paket ve kalan seanslarını görür.
+- [Tanıtım](https://beauty.odivon.com/): Ürün tanıtımı, ekran görüntüleri, özellikler ve sık sorulan sorular.
+- [Giriş](https://beauty.odivon.com/login): İşletme sahipleri ve personel için yönetim paneline giriş.
+- [Ücretsiz deneme / Kayıt](https://beauty.odivon.com/register): Güzellik merkezi hesabı oluşturma, 14 gün ücretsiz.
+- [Müşteri portalı](https://beauty.odivon.com/portal): Merkezlerin müşterileri telefon numarasıyla randevu, paket ve kalan seanslarını görür.
 
 ## Özellikler
 
@@ -17,11 +18,12 @@ Yönetim paneli giriş gerektirir ve arama motorlarına kapalıdır. Aşağıdak
 - Paket ve seans takibi, hizmet ve kategori tanımları.
 - Finans: tahsilat, fatura, gider, prim (komisyon), 3D Secure ödeme bağlantıları.
 - Stok, ürün, tedarikçi ve satın alma.
+- Online randevu linki ve WhatsApp ile çalışan AI randevu asistanı.
 - SMS bildirimleri ve kampanyalar, raporlar, yapay zekâ önerileri.
 - Çoklu şube ve rol tabanlı yetkilendirme, işlem kayıtları.
 
 ## Yasal
 
-- [Kullanım Şartları](https://odivonpro-beauty.pages.dev/terms)
-- [Gizlilik Politikası ve KVKK Aydınlatma Metni](https://odivonpro-beauty.pages.dev/privacy)
-- [Çerez Politikası](https://odivonpro-beauty.pages.dev/cookies)
+- [Kullanım Şartları](https://beauty.odivon.com/terms)
+- [Gizlilik Politikası ve KVKK Aydınlatma Metni](https://beauty.odivon.com/privacy)
+- [Çerez Politikası](https://beauty.odivon.com/cookies)

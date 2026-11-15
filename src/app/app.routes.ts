@@ -10,6 +10,12 @@ const authGuard: CanActivateFn = async () => {
   const router = inject(Router);
   return (await auth.isReadyAndAuthenticated()) ? true : router.parseUrl('/login');
 };
+/** Visitors see the promotional page at "/"; signed-in users go straight to the panel. */
+const landingGuard: CanActivateFn = async () => {
+  const auth = inject(Auth);
+  const router = inject(Router);
+  return (await auth.isReadyAndAuthenticated()) ? router.parseUrl('/dashboard') : true;
+};
 const workspace = (path: string, definition: WorkspaceDefinition): Routes[number] => ({
   path,
   loadComponent: () => import('./features/workspace/workspace/workspace').then((m) => m.Workspace),
@@ -45,6 +51,18 @@ const workspaceRoutes = [
 ] as const;
 
 export const routes: Routes = [
+  {
+    path: '',
+    pathMatch: 'full',
+    title: 'Güzellik Merkezi Yönetim Yazılımı',
+    canActivate: [landingGuard],
+    data: {
+      indexable: true,
+      description:
+        'Güzellik, spa, lazer ve tırnak stüdyoları için randevu takvimi, online randevu linki, AI WhatsApp randevu asistanı, müşteri CRM, paket-seans, kasa ve stok yönetimi tek panelde.',
+    },
+    loadComponent: () => import('./features/landing/landing').then((m) => m.Landing),
+  },
   {
     path: 'login',
     title: 'Giriş yap',

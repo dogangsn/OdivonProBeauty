@@ -3,7 +3,7 @@
  * If the production domain changes, update SITE_URL here and in
  * public/robots.txt, public/sitemap.xml and public/llms.txt.
  */
-export const SITE_URL = 'https://odivonpro-beauty.pages.dev';
+export const SITE_URL = 'https://beauty.odivon.com';
 export const SITE_NAME = 'OdivonPro Beauty';
 export const DEFAULT_TITLE = 'OdivonPro Beauty | Güzellik Merkezi Yönetim Yazılımı';
 export const DEFAULT_DESCRIPTION =

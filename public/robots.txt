@@ -16,8 +16,9 @@ Allow: /sitemap.xml
 Allow: /manifest.webmanifest
 Allow: /favicon.ico
 Allow: /icons/
+Allow: /landing/
 Allow: /i18n/
 Allow: /*.js$
 Allow: /*.css$
 
-Sitemap: https://odivonpro-beauty.pages.dev/sitemap.xml
+Sitemap: https://beauty.odivon.com/sitemap.xml

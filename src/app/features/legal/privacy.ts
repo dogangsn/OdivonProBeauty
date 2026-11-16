@@ -82,6 +82,10 @@ import { LegalLayout } from './legal-layout';
               <td>Açık rıza (md. 5/1) — çerez tercihinizle verilir ve geri alınabilir</td>
             </tr>
             <tr>
+              <td>Reklam kampanyalarının ölçülmesi (Meta Pikseli)</td>
+              <td>Açık rıza (md. 5/1) — çerez tercihinizle verilir ve geri alınabilir</td>
+            </tr>
+            <tr>
               <td>Kampanya ve tanıtım iletileri</td>
               <td>Açık rıza ve 6563 sayılı Kanun kapsamında ticari ileti onayı</td>
             </tr>
@@ -107,6 +111,7 @@ import { LegalLayout } from './legal-layout';
         <li>Ödeme: lisanslı ödeme ve elektronik para kuruluşları;</li>
         <li>SMS ve e-posta gönderimi: işletmenin seçtiği ileti hizmet sağlayıcıları;</li>
         <li>Analitik (yalnızca izin verdiyseniz): Google Analytics;</li>
+        <li>Reklam ölçümü (yalnızca izin verdiyseniz): Meta Platforms (Meta Pikseli);</li>
         <li>Talep halinde yetkili kamu kurum ve kuruluşları.</li>
       </ul>
       <p>

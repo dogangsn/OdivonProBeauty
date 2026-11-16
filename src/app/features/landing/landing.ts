@@ -1,6 +1,10 @@
 import { DOCUMENT } from '@angular/common';
 import { Component, OnDestroy, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import {
+  ConversionTrackingService,
+  CtaTarget,
+} from '../../core/consent/conversion-tracking.service';
 import { SITE_NAME, SITE_URL } from '../../core/seo/site';
 
 export interface LandingShot {
@@ -51,6 +55,7 @@ const shot = (name: string, alt: string): LandingShot => ({
 })
 export class Landing implements OnDestroy {
   private readonly document = inject(DOCUMENT);
+  private readonly conversions = inject(ConversionTrackingService);
   private readonly faqScript: HTMLScriptElement;
 
   protected readonly menuOpen = signal(false);
@@ -270,22 +275,14 @@ export class Landing implements OnDestroy {
     this.faqScript.id = 'landing-faq-jsonld';
     this.faqScript.text = JSON.stringify({
       '@context': 'https://schema.org',
-      '@graph': [
-        {
-          '@type': 'FAQPage',
-          mainEntity: this.faqs.map((item) => ({
-            '@type': 'Question',
-            name: item.q,
-            acceptedAnswer: { '@type': 'Answer', text: item.a },
-          })),
-        },
-        {
-          '@type': 'Organization',
-          name: SITE_NAME,
-          url: `${SITE_URL}/`,
-          logo: `${SITE_URL}/icons/icon-512x512.png`,
-        },
-      ],
+      '@type': 'FAQPage',
+      '@id': `${SITE_URL}/#faq`,
+      name: `${SITE_NAME} sık sorulan sorular`,
+      mainEntity: this.faqs.map((item) => ({
+        '@type': 'Question',
+        name: item.q,
+        acceptedAnswer: { '@type': 'Answer', text: item.a },
+      })),
     });
     this.document.getElementById('landing-faq-jsonld')?.remove();
     this.document.head.appendChild(this.faqScript);
@@ -293,6 +290,10 @@ export class Landing implements OnDestroy {
 
   ngOnDestroy(): void {
     this.faqScript.remove();
+  }
+
+  protected track(cta: CtaTarget, location: string): void {
+    this.conversions.ctaClick(cta, location);
   }
 
   protected toggleFaq(index: number): void {

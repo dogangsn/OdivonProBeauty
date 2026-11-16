@@ -11,6 +11,7 @@ import {
 } from '@angular/forms/signals';
 import { Router, RouterLink } from '@angular/router';
 import { Registration } from '../../../core/registration';
+import { ConversionTrackingService } from '../../../core/consent/conversion-tracking.service';
 import { AuthBackdrop } from '../auth-backdrop/auth-backdrop';
 
 @Component({
@@ -22,6 +23,7 @@ import { AuthBackdrop } from '../auth-backdrop/auth-backdrop';
 export class Register {
   private readonly registration = inject(Registration);
   private readonly router = inject(Router);
+  private readonly conversions = inject(ConversionTrackingService);
 
   protected readonly error = signal('');
   protected readonly isSubmitting = signal(false);
@@ -87,6 +89,7 @@ export class Register {
       const model = this.registerModel();
       try {
         const result = await this.registration.register(model);
+        this.conversions.signUp();
         try {
           sessionStorage.setItem('odivon_registered_email', result.email);
           sessionStorage.setItem(

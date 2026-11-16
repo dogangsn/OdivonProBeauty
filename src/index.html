@@ -56,14 +56,48 @@
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "SoftwareApplication",
-        "name": "OdivonPro Beauty",
-        "applicationCategory": "BusinessApplication",
-        "operatingSystem": "Web",
-        "inLanguage": "tr",
-        "url": "https://beauty.odivon.com/",
-        "description": "Güzellik, spa ve wellness merkezleri için randevu, müşteri, paket-seans, personel, kasa ve stok yönetim yazılımı.",
-        "offers": { "@type": "Offer", "description": "14 gün ücretsiz deneme" }
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://beauty.odivon.com/#organization",
+            "name": "OdivonPro Beauty",
+            "url": "https://beauty.odivon.com/",
+            "logo": "https://beauty.odivon.com/icons/icon-512x512.png"
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://beauty.odivon.com/#website",
+            "name": "OdivonPro Beauty",
+            "url": "https://beauty.odivon.com/",
+            "inLanguage": "tr",
+            "publisher": { "@id": "https://beauty.odivon.com/#organization" }
+          },
+          {
+            "@type": "SoftwareApplication",
+            "name": "OdivonPro Beauty",
+            "applicationCategory": "BusinessApplication",
+            "applicationSubCategory": "Güzellik merkezi yönetim yazılımı",
+            "operatingSystem": "Web, Android, iOS",
+            "inLanguage": "tr",
+            "url": "https://beauty.odivon.com/",
+            "image": "https://beauty.odivon.com/landing/og-image.jpg",
+            "screenshot": "https://beauty.odivon.com/landing/dashboard.webp",
+            "description": "Güzellik, spa, lazer ve tırnak stüdyoları için randevu takvimi, online randevu linki, AI WhatsApp randevu asistanı, müşteri CRM, paket-seans, personel, kasa ve stok yönetim yazılımı.",
+            "featureList": [
+              "Randevu takvimi",
+              "Online randevu linki",
+              "WhatsApp AI randevu asistanı",
+              "Müşteri CRM",
+              "Paket ve seans takibi",
+              "Personel ve vardiya",
+              "Kasa ve tahsilat",
+              "Stok ve satın alma",
+              "Çoklu şube",
+              "KVKK onam formları"
+            ],
+            "publisher": { "@id": "https://beauty.odivon.com/#organization" }
+          }
+        ]
       }
     </script>
   </head>

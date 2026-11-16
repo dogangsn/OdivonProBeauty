@@ -16,11 +16,11 @@
     </nav>
 
     <div class="topbar__actions">
-      <a class="btn btn--ghost" routerLink="/login">
+      <a class="btn btn--ghost" routerLink="/login" (click)="track('login', 'topbar')">
         <span class="material-symbols-outlined" aria-hidden="true">login</span>
         Giriş Yap
       </a>
-      <a class="btn btn--primary" routerLink="/register">
+      <a class="btn btn--primary" routerLink="/register" (click)="track('register', 'topbar')">
         Üye Ol
         <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
       </a>
@@ -66,7 +66,11 @@
           ve stok takibi. OdivonPro Beauty ile merkezinizin tüm akışı tek ekranda, her cihazda.
         </p>
         <div class="hero__cta">
-          <a class="btn btn--primary btn--lg" routerLink="/register">
+          <a
+            class="btn btn--primary btn--lg"
+            routerLink="/register"
+            (click)="track('register', 'hero')"
+          >
             Hemen üye olun
             <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
           </a>
@@ -263,7 +267,11 @@
         }
       </ol>
       <div class="center">
-        <a class="btn btn--primary btn--lg" routerLink="/register">
+        <a
+          class="btn btn--primary btn--lg"
+          routerLink="/register"
+          (click)="track('register', 'steps')"
+        >
           Hesabınızı oluşturun
           <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
         </a>
@@ -310,11 +318,20 @@
         </p>
       </div>
       <div class="cta-band__actions">
-        <a class="btn btn--white btn--lg" routerLink="/register">
+        <a
+          class="btn btn--white btn--lg"
+          routerLink="/register"
+          (click)="track('register', 'cta-band')"
+        >
           Üye Ol
           <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
         </a>
-        <a class="btn btn--outline-white btn--lg" routerLink="/login">Giriş Yap</a>
+        <a
+          class="btn btn--outline-white btn--lg"
+          routerLink="/login"
+          (click)="track('login', 'cta-band')"
+          >Giriş Yap</a
+        >
       </div>
     </div>
   </section>
@@ -341,8 +358,8 @@
       </div>
       <div>
         <strong>Hesap</strong>
-        <a routerLink="/login">Giriş Yap</a>
-        <a routerLink="/register">Üye Ol</a>
+        <a routerLink="/login" (click)="track('login', 'footer')">Giriş Yap</a>
+        <a routerLink="/register" (click)="track('register', 'footer')">Üye Ol</a>
       </div>
       <div>
         <strong>Yasal</strong>

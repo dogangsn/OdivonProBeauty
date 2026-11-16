@@ -16,6 +16,7 @@ import { loadingInterceptor } from './core/loading/loading.interceptor';
 import { subscriptionInterceptor } from './core/subscription/subscription.interceptor';
 import { VersionService } from './core/version/version.service';
 import { AnalyticsService } from './core/consent/analytics.service';
+import { MetaPixelService } from './core/consent/meta-pixel.service';
 import { SeoTitleStrategy } from './core/seo/seo-title-strategy';
 import { routes } from './app.routes';
 
@@ -31,8 +32,11 @@ export const appConfig: ApplicationConfig = {
     { provide: TitleStrategy, useClass: SeoTitleStrategy },
     provideAppInitializer(() => {
       inject(AnalyticsService);
+      inject(MetaPixelService);
     }),
-    provideHttpClient(withInterceptors([loadingInterceptor, authInterceptor, subscriptionInterceptor])),
+    provideHttpClient(
+      withInterceptors([loadingInterceptor, authInterceptor, subscriptionInterceptor]),
+    ),
     provideCharts(withDefaultRegisterables()),
     provideTranslateService({
       fallbackLang: 'tr',

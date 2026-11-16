@@ -35,6 +35,26 @@ describe('CookieConsentService', () => {
     expect(service.analyticsAllowed()).toBe(false);
   });
 
+  it('keeps marketing consent separate from analytics', () => {
+    const service = TestBed.inject(CookieConsentService);
+    service.save(true, false);
+    expect(service.analyticsAllowed()).toBe(true);
+    expect(service.marketingAllowed()).toBe(false);
+    service.acceptAll();
+    expect(service.marketingAllowed()).toBe(true);
+    service.rejectAll();
+    expect(service.analyticsAllowed()).toBe(false);
+    expect(service.marketingAllowed()).toBe(false);
+  });
+
+  it('asks again when the stored choice predates marketing cookies', () => {
+    localStorage.setItem(
+      COOKIE_CONSENT_STORAGE_KEY,
+      JSON.stringify({ version: 1, analytics: true, decidedAt: '2026-10-24T00:00:00Z' }),
+    );
+    expect(TestBed.inject(CookieConsentService).decided()).toBe(false);
+  });
+
   it('ignores a corrupt stored value', () => {
     localStorage.setItem(COOKIE_CONSENT_STORAGE_KEY, '{not json');
     expect(TestBed.inject(CookieConsentService).decided()).toBe(false);

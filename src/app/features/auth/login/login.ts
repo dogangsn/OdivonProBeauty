@@ -2,6 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { FormField, email, form, required, submit } from '@angular/forms/signals';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Auth } from '../../../core/auth';
+import { ConversionTrackingService } from '../../../core/consent/conversion-tracking.service';
 import { LoginShowcase } from '../login-showcase/login-showcase';
 
 @Component({
@@ -14,6 +15,7 @@ export class Login {
   private readonly auth = inject(Auth);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly conversions = inject(ConversionTrackingService);
   protected readonly error = signal('');
   protected readonly notice = signal('');
   protected readonly isSubmitting = signal(false);
@@ -48,6 +50,7 @@ export class Login {
       this.isSubmitting.set(true);
       try {
         await this.auth.authenticate(this.loginModel().email, this.loginModel().password);
+        this.conversions.login();
         const returnUrl = this.route.snapshot.queryParamMap.get('returnUrl');
         if (returnUrl) {
           await this.router.navigateByUrl(returnUrl);

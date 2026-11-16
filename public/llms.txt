@@ -22,6 +22,14 @@ Yönetim paneli giriş gerektirir ve arama motorlarına kapalıdır. Aşağıdak
 - SMS bildirimleri ve kampanyalar, raporlar, yapay zekâ önerileri.
 - Çoklu şube ve rol tabanlı yetkilendirme, işlem kayıtları.
 
+## Blog
+
+- [Blog](https://beauty.odivon.com/blog): Güzellik merkezi yönetimi rehberleri.
+- [Güzellik merkezi randevu programı nasıl seçilir? 10 kriter](https://beauty.odivon.com/blog/guzellik-merkezi-randevu-programi-nasil-secilir)
+- [Lazer epilasyon merkezlerinde paket ve seans takibi](https://beauty.odivon.com/blog/lazer-epilasyon-paket-seans-takibi)
+- [Randevuya gelmeyen müşteriler: iptal oranını düşürmenin 7 yolu](https://beauty.odivon.com/blog/randevuya-gelmeyen-musteri-iptal-oranini-dusurme)
+- [Instagram ve WhatsApp üzerinden online randevu almak](https://beauty.odivon.com/blog/instagram-whatsapp-online-randevu-alma)
+
 ## Yasal
 
 - [Kullanım Şartları](https://beauty.odivon.com/terms)

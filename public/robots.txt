@@ -11,6 +11,7 @@ Allow: /portal
 Allow: /terms
 Allow: /privacy
 Allow: /cookies
+Allow: /blog
 Allow: /llms.txt
 Allow: /sitemap.xml
 Allow: /manifest.webmanifest

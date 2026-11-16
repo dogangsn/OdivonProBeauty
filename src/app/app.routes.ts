@@ -1,9 +1,17 @@
 import { inject } from '@angular/core';
-import { CanActivateFn, Router, Routes } from '@angular/router';
+import {
+  ActivatedRouteSnapshot,
+  CanActivateFn,
+  Route,
+  Router,
+  Routes,
+  UrlSegment,
+} from '@angular/router';
 import { Auth } from './core/auth';
 import { subscriptionGuard } from './core/subscription/subscription.guard';
 import { WorkspaceDefinition } from './core/beauty.model';
 import { WORKSPACES } from './core/workspace-definitions';
+import { findBlogPost } from './features/blog/blog-posts';
 
 const authGuard: CanActivateFn = async () => {
   const auth = inject(Auth);
@@ -154,6 +162,29 @@ export const routes: Routes = [
         'OdivonPro Beauty çerez politikası: zorunlu ve analitik çerezler, süreleri ve tercihlerinizi nasıl değiştireceğiniz.',
     },
     loadComponent: () => import('./features/legal/cookies').then((m) => m.Cookies),
+  },
+  {
+    path: 'blog',
+    title: 'Blog: güzellik merkezi yönetimi rehberleri',
+    data: {
+      indexable: true,
+      description:
+        'Güzellik merkezi, lazer epilasyon ve cilt bakım salonları için randevu yönetimi, paket-seans takibi, online randevu ve işletmecilik rehberleri.',
+    },
+    loadComponent: () => import('./features/blog/blog-list').then((m) => m.BlogList),
+  },
+  {
+    path: 'blog/:slug',
+    // Unknown slugs fall through to the 404 page.
+    canMatch: [(_route: Route, segments: UrlSegment[]) => !!findBlogPost(segments[1]?.path)],
+    title: (route: ActivatedRouteSnapshot) =>
+      findBlogPost(route.paramMap.get('slug'))?.title ?? 'Blog',
+    resolve: {
+      description: (route: ActivatedRouteSnapshot) =>
+        findBlogPost(route.paramMap.get('slug'))?.description,
+    },
+    data: { indexable: true },
+    loadComponent: () => import('./features/blog/blog-article').then((m) => m.BlogArticle),
   },
   { path: 'kullanim-sartlari', redirectTo: 'terms' },
   { path: 'gizlilik-politikasi', redirectTo: 'privacy' },

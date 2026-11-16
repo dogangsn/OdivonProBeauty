@@ -18,7 +18,8 @@ import { CookieConsentService } from '../../../core/consent/cookie-consent.servi
           <h2 id="cc-title">Çerez tercihleriniz</h2>
           <p id="cc-text">
             Oturumunuzu güvenle açık tutmak için zorunlu çerezleri kullanıyoruz. İzin verirseniz
-            hizmeti geliştirmek için anonim kullanım istatistikleri (Google Analytics) de toplarız.
+            hizmeti geliştirmek için anonim kullanım istatistikleri (Google Analytics) toplar,
+            reklamlarımızın etkisini ölçmek için pazarlama çerezleri (Meta Pikseli) kullanırız.
             Ayrıntılar için <a routerLink="/cookies">Çerez Politikası</a> ve
             <a routerLink="/privacy">Gizlilik Politikası</a>.
           </p>
@@ -45,6 +46,19 @@ import { CookieConsentService } from '../../../core/consent/cookie-consent.servi
                   >
                 </label>
               </li>
+              <li>
+                <label>
+                  <input
+                    type="checkbox"
+                    [checked]="marketing()"
+                    (change)="marketing.set($any($event.target).checked)"
+                  />
+                  <span
+                    ><strong>Pazarlama</strong> Instagram ve Facebook reklamlarının üyeliğe
+                    dönüşümünü ölçme (Meta Pikseli).</span
+                  >
+                </label>
+              </li>
             </ul>
           }
         </div>
@@ -53,7 +67,7 @@ import { CookieConsentService } from '../../../core/consent/cookie-consent.servi
             <button
               type="button"
               class="cc__btn cc__btn--ghost"
-              (click)="consent.save(analytics())"
+              (click)="consent.save(analytics(), marketing())"
             >
               Seçimimi kaydet
             </button>
@@ -191,4 +205,5 @@ export class CookieConsentBanner {
     () => this.consent.visible() && this.consent.decided(),
   );
   protected readonly analytics = linkedSignal(() => this.consent.analyticsAllowed());
+  protected readonly marketing = linkedSignal(() => this.consent.marketingAllowed());
 }

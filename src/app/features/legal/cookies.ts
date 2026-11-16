@@ -10,8 +10,9 @@ import { LegalLayout } from './legal-layout';
     <app-legal-layout heading="Çerez Politikası">
       <p>
         OdivonPro Beauty, hizmetin çalışması için zorunlu olan çerezleri ve benzeri tarayıcı
-        depolama alanlarını (localStorage, IndexedDB) kullanır. Analitik çerezler yalnızca açık
-        rızanızla etkinleştirilir. Kişisel verilerin işlenmesine ilişkin genel bilgi için
+        depolama alanlarını (localStorage, IndexedDB) kullanır. Analitik ve pazarlama çerezleri
+        yalnızca açık rızanızla etkinleştirilir. Kişisel verilerin işlenmesine ilişkin genel bilgi
+        için
         <a routerLink="/privacy">Gizlilik Politikası</a>'na bakabilirsiniz.
       </p>
 
@@ -57,25 +58,35 @@ import { LegalLayout } from './legal-layout';
               <td>Google Analytics ile anonim ziyaret ve kullanım istatistikleri</td>
               <td>En fazla 2 yıl</td>
             </tr>
+            <tr>
+              <td>_fbp, _fbc</td>
+              <td>Pazarlama (izne bağlı)</td>
+              <td>Meta Pikseli ile Instagram ve Facebook reklamlarının üyeliğe dönüşümünü ölçme</td>
+              <td>En fazla 90 gün</td>
+            </tr>
           </tbody>
         </table>
       </div>
 
       <h2 id="yonetim">Tercihlerinizi yönetme</h2>
       <p>
-        İzninizi istediğiniz zaman geri alabilir veya yeniden verebilirsiniz. Analitik izni geri
-        alındığında ölçüm durdurulur ve Google Analytics çerezleri silinir. Tarayıcı ayarlarınızdan
-        da çerezleri silebilir veya engelleyebilirsiniz; zorunlu çerezlerin engellenmesi oturum
-        açmayı engelleyebilir.
+        İzninizi istediğiniz zaman geri alabilir veya yeniden verebilirsiniz. Analitik veya
+        pazarlama izni geri alındığında ilgili ölçüm durdurulur ve Google Analytics veya Meta
+        çerezleri silinir. Tarayıcı ayarlarınızdan da çerezleri silebilir veya engelleyebilirsiniz;
+        zorunlu çerezlerin engellenmesi oturum açmayı engelleyebilir.
       </p>
       <p>
         Mevcut tercihiniz:
         <strong>{{
-          consent.analyticsAllowed()
-            ? 'Analitik çerezlere izin verildi'
-            : consent.decided()
-              ? 'Yalnızca zorunlu çerezler'
-              : 'Henüz seçim yapılmadı'
+          consent.analyticsAllowed() && consent.marketingAllowed()
+            ? 'Analitik ve pazarlama çerezlerine izin verildi'
+            : consent.analyticsAllowed()
+              ? 'Analitik çerezlere izin verildi'
+              : consent.marketingAllowed()
+                ? 'Pazarlama çerezlerine izin verildi'
+                : consent.decided()
+                  ? 'Yalnızca zorunlu çerezler'
+                  : 'Henüz seçim yapılmadı'
         }}</strong
         >.
       </p>

@@ -14,5 +14,5 @@ export const LEGAL_ENTITY = {
   name: 'OdivonPro',
   email: 'kvkk@odivon.com',
   address: 'Türkiye',
-  updatedAt: '24 Ekim 2026',
+  updatedAt: '16 Kasım 2026',
 };

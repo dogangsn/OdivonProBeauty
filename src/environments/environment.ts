@@ -1,6 +1,11 @@
 export const environment = {
   /** SaaS test console on the subscription page (locks/unlocks the trial). Never for customers. */
   showBillingSimulator: false,
+  /**
+   * Meta (Facebook/Instagram) Pixel id from Meta Events Manager, e.g. '123456789012345'.
+   * Empty: the pixel is not loaded. Google Analytics uses firebase.measurementId.
+   */
+  metaPixelId: '',
   apiBaseUrl: 'https://mainapi.odivon.com/api/v1',
   firebase: {
     apiKey: 'AIzaSyAu1u-wKeR9RQBhp6lqUvo64ZbQ5fNDIGg',

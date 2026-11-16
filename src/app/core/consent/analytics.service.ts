@@ -30,6 +30,22 @@ export class AnalyticsService {
     });
   }
 
+  /**
+   * Sends a GA4 event (for example `sign_up`). Dropped silently when the visitor
+   * has not allowed analytics, in dev mode, or when the SDK is blocked.
+   */
+  async logEvent(name: string, params: Record<string, string | number> = {}): Promise<void> {
+    if (!this.consent.analyticsAllowed()) return;
+    if (!this.analytics) await this.enable();
+    if (!this.analytics) return;
+    try {
+      const { logEvent } = await import('firebase/analytics');
+      logEvent(this.analytics, name, params);
+    } catch {
+      // Blocked or offline.
+    }
+  }
+
   private get measurementId(): string {
     return (environment.firebase as { measurementId?: string }).measurementId ?? '';
   }

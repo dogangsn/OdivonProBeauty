@@ -1,83 +1,100 @@
 import { DOCUMENT } from '@angular/common';
 import { Service, effect, inject, isDevMode } from '@angular/core';
-import { getApp, getApps, initializeApp } from 'firebase/app';
-import type { Analytics } from 'firebase/analytics';
 import { environment } from '../../../environments/environment';
 import { CookieConsentService } from './cookie-consent.service';
 
+type GtagWindow = Window & {
+  dataLayer?: unknown[];
+  gtag?: (...args: unknown[]) => void;
+} & Record<string, unknown>;
+
 /**
- * Google Analytics 4 through Firebase Analytics (measurement id comes from
- * `environment.firebase.measurementId`). The SDK is downloaded and started only
- * after the visitor accepts analytics cookies, and is switched off again if they
- * withdraw consent. Page views on route changes are tracked by GA4 enhanced
- * measurement ("page changes based on browser history events").
+ * Google Analytics 4 through gtag.js for the "Odivon Beauty" web stream
+ * (`environment.gaMeasurementId`). The tag is downloaded and started only
+ * after the visitor accepts analytics cookies, and is switched off again if
+ * they withdraw consent. Page views on route changes are tracked by GA4
+ * enhanced measurement ("page changes based on browser history events").
  */
 @Service()
 export class AnalyticsService {
   private readonly consent = inject(CookieConsentService);
   private readonly document = inject(DOCUMENT);
-  private analytics: Analytics | null = null;
-  private loading: Promise<void> | null = null;
+  private started = false;
 
   constructor() {
     effect(() => {
       const allowed = this.consent.analyticsAllowed();
       if (allowed) {
-        void this.enable();
+        this.enable();
       } else if (this.consent.decided()) {
-        void this.disable();
+        this.disable();
       }
     });
   }
 
   /**
    * Sends a GA4 event (for example `sign_up`). Dropped silently when the visitor
-   * has not allowed analytics, in dev mode, or when the SDK is blocked.
+   * has not allowed analytics, in dev mode, or when the tag is blocked.
    */
   async logEvent(name: string, params: Record<string, string | number> = {}): Promise<void> {
     if (!this.consent.analyticsAllowed()) return;
-    if (!this.analytics) await this.enable();
-    if (!this.analytics) return;
+    this.enable();
+    if (!this.started) return;
     try {
-      const { logEvent } = await import('firebase/analytics');
-      logEvent(this.analytics, name, params);
+      this.window?.gtag?.('event', name, params);
     } catch {
       // Blocked or offline.
     }
   }
 
   private get measurementId(): string {
-    return (environment.firebase as { measurementId?: string }).measurementId ?? '';
+    return (environment as { gaMeasurementId?: string }).gaMeasurementId?.trim() ?? '';
   }
 
-  private enable(): Promise<void> {
-    if (isDevMode() || !this.measurementId) return Promise.resolve();
-    if (this.analytics) {
-      return import('firebase/analytics').then(({ setAnalyticsCollectionEnabled }) =>
-        setAnalyticsCollectionEnabled(this.analytics!, true),
-      );
+  private get window(): GtagWindow | null {
+    return this.document.defaultView as GtagWindow | null;
+  }
+
+  private enable(): void {
+    const win = this.window;
+    const id = this.measurementId;
+    if (isDevMode() || !id || !win) return;
+    win[`ga-disable-${id}`] = false;
+    if (this.started) {
+      win.gtag?.('consent', 'update', { analytics_storage: 'granted' });
+      return;
     }
-    this.loading ??= (async () => {
-      try {
-        const { initializeAnalytics, isSupported } = await import('firebase/analytics');
-        if (!(await isSupported())) return;
-        const app = getApps().length ? getApp() : initializeApp(environment.firebase);
-        this.analytics = initializeAnalytics(app, {
-          config: { anonymize_ip: true, cookie_flags: 'SameSite=Lax;Secure' },
-        });
-      } catch {
-        // Blocked by an ad blocker or offline: the app keeps working without analytics.
-      } finally {
-        this.loading = null;
-      }
-    })();
-    return this.loading;
+    win.dataLayer = win.dataLayer || [];
+    win.gtag = function gtag() {
+      // gtag.js expects the arguments object itself, not an array.
+      // eslint-disable-next-line prefer-rest-params
+      win.dataLayer!.push(arguments);
+    };
+    win.gtag('consent', 'default', {
+      analytics_storage: 'granted',
+      ad_storage: 'denied',
+      ad_user_data: 'denied',
+      ad_personalization: 'denied',
+    });
+    win.gtag('js', new Date());
+    win.gtag('config', id, { anonymize_ip: true, cookie_flags: 'SameSite=Lax;Secure' });
+    const script = this.document.createElement('script');
+    script.async = true;
+    script.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(id)}`;
+    this.document.head.appendChild(script);
+    this.started = true;
   }
 
-  private async disable(): Promise<void> {
-    if (this.analytics) {
-      const { setAnalyticsCollectionEnabled } = await import('firebase/analytics');
-      setAnalyticsCollectionEnabled(this.analytics, false);
+  private disable(): void {
+    const win = this.window;
+    const id = this.measurementId;
+    if (win && id) {
+      win[`ga-disable-${id}`] = true;
+      try {
+        win.gtag?.('consent', 'update', { analytics_storage: 'denied' });
+      } catch {
+        // Ignore.
+      }
     }
     this.deleteGaCookies();
   }

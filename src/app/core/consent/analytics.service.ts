@@ -10,10 +10,12 @@ type GtagWindow = Window & {
 
 /**
  * Google Analytics 4 through gtag.js for the "Odivon Beauty" web stream
- * (`environment.gaMeasurementId`). The tag is downloaded and started only
- * after the visitor accepts analytics cookies, and is switched off again if
- * they withdraw consent. Page views on route changes are tracked by GA4
- * enhanced measurement ("page changes based on browser history events").
+ * (`environment.gaMeasurementId`). The tag loads on every visit with storage
+ * denied by default (Consent Mode v2, same setup as OdivonSchool): without
+ * consent GA sets no cookies and only receives cookieless pings. Accepting
+ * analytics cookies switches `analytics_storage` to granted; withdrawing
+ * switches it back and deletes the GA cookies. Page views on route changes are
+ * tracked by GA4 enhanced measurement ("page changes based on browser history events").
  */
 @Service()
 export class AnalyticsService {
@@ -22,23 +24,23 @@ export class AnalyticsService {
   private started = false;
 
   constructor() {
+    this.start();
     effect(() => {
       const allowed = this.consent.analyticsAllowed();
       if (allowed) {
-        this.enable();
+        this.setStorage('granted');
       } else if (this.consent.decided()) {
-        this.disable();
+        this.setStorage('denied');
+        this.deleteGaCookies();
       }
     });
   }
 
   /**
-   * Sends a GA4 event (for example `sign_up`). Dropped silently when the visitor
-   * has not allowed analytics, in dev mode, or when the tag is blocked.
+   * Sends a GA4 event (for example `sign_up`). Cookieless until the visitor
+   * allows analytics; dropped in dev mode or when the tag is blocked.
    */
   async logEvent(name: string, params: Record<string, string | number> = {}): Promise<void> {
-    if (!this.consent.analyticsAllowed()) return;
-    this.enable();
     if (!this.started) return;
     try {
       this.window?.gtag?.('event', name, params);
@@ -55,15 +57,10 @@ export class AnalyticsService {
     return this.document.defaultView as GtagWindow | null;
   }
 
-  private enable(): void {
+  private start(): void {
     const win = this.window;
     const id = this.measurementId;
-    if (isDevMode() || !id || !win) return;
-    win[`ga-disable-${id}`] = false;
-    if (this.started) {
-      win.gtag?.('consent', 'update', { analytics_storage: 'granted' });
-      return;
-    }
+    if (isDevMode() || !id || !win || this.started) return;
     win.dataLayer = win.dataLayer || [];
     win.gtag = function gtag() {
       // gtag.js expects the arguments object itself, not an array.
@@ -71,7 +68,7 @@ export class AnalyticsService {
       win.dataLayer!.push(arguments);
     };
     win.gtag('consent', 'default', {
-      analytics_storage: 'granted',
+      analytics_storage: this.consent.analyticsAllowed() ? 'granted' : 'denied',
       ad_storage: 'denied',
       ad_user_data: 'denied',
       ad_personalization: 'denied',
@@ -85,18 +82,13 @@ export class AnalyticsService {
     this.started = true;
   }
 
-  private disable(): void {
-    const win = this.window;
-    const id = this.measurementId;
-    if (win && id) {
-      win[`ga-disable-${id}`] = true;
-      try {
-        win.gtag?.('consent', 'update', { analytics_storage: 'denied' });
-      } catch {
-        // Ignore.
-      }
+  private setStorage(state: 'granted' | 'denied'): void {
+    if (!this.started) return;
+    try {
+      this.window?.gtag?.('consent', 'update', { analytics_storage: state });
+    } catch {
+      // Ignore.
     }
-    this.deleteGaCookies();
   }
 
   private deleteGaCookies(): void {

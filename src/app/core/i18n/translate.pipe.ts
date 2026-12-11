@@ -8,10 +8,7 @@ import { I18nStore } from './i18n.store';
 export class TranslatePipe implements PipeTransform {
   private readonly store = inject(I18nStore);
 
-  transform(
-    key: string | null | undefined,
-    params?: Record<string, string | number>,
-  ): string {
+  transform(key: string | null | undefined, params?: Record<string, string | number>): string {
     if (!key) return '';
     return this.store.t(key, params);
   }

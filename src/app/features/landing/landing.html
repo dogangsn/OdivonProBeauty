@@ -1,35 +1,36 @@
 <header class="topbar">
   <div class="wrap topbar__inner">
-    <a class="brand" routerLink="/" aria-label="OdivonPro Beauty ana sayfa">
+    <a class="brand" routerLink="/" [attr.aria-label]="c().nav.homeAria">
       <span class="brand__mark" aria-hidden="true"
         ><span class="material-symbols-outlined">spa</span></span
       >
       <span class="brand__text"><strong>OdivonPro</strong><small>Beauty</small></span>
     </a>
 
-    <nav class="topnav" aria-label="Sayfa bölümleri">
-      <a href="#ozellikler" (click)="scrollTo('ozellikler', $event)">Özellikler</a>
-      <a href="#ekranlar" (click)="scrollTo('ekranlar', $event)">Ekranlar</a>
-      <a href="#nasil-calisir" (click)="scrollTo('nasil-calisir', $event)">Nasıl çalışır</a>
-      <a href="#sss" (click)="scrollTo('sss', $event)">SSS</a>
-      <a routerLink="/blog">Blog</a>
+    <nav class="topnav" [attr.aria-label]="c().nav.sectionsAria">
+      <a href="#ozellikler" (click)="scrollTo('ozellikler', $event)">{{ c().nav.features }}</a>
+      <a href="#ekranlar" (click)="scrollTo('ekranlar', $event)">{{ c().nav.screens }}</a>
+      <a href="#nasil-calisir" (click)="scrollTo('nasil-calisir', $event)">{{ c().nav.how }}</a>
+      <a href="#sss" (click)="scrollTo('sss', $event)">{{ c().nav.faq }}</a>
+      <a routerLink="/blog">{{ c().nav.blog }}</a>
     </nav>
 
     <div class="topbar__actions">
+      <app-language-selector class="lang-switch" />
       <a class="btn btn--ghost" routerLink="/login" (click)="track('login', 'topbar')">
         <span class="material-symbols-outlined" aria-hidden="true">login</span>
-        Giriş Yap
+        {{ c().login }}
       </a>
       <a class="btn btn--primary" routerLink="/register" (click)="track('register', 'topbar')">
-        Üye Ol
-        <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
+        {{ c().register }}
+        <span class="material-symbols-outlined flip-rtl" aria-hidden="true">arrow_forward</span>
       </a>
       <button
         type="button"
         class="menu-btn"
         [attr.aria-expanded]="menuOpen()"
         aria-controls="mobile-menu"
-        aria-label="Menüyü aç"
+        [attr.aria-label]="c().nav.openMenu"
         (click)="menuOpen.set(!menuOpen())"
       >
         <span class="material-symbols-outlined" aria-hidden="true">{{
@@ -39,12 +40,12 @@
     </div>
   </div>
   @if (menuOpen()) {
-    <nav id="mobile-menu" class="mobile-menu wrap" aria-label="Mobil menü">
-      <a href="#ozellikler" (click)="scrollTo('ozellikler', $event)">Özellikler</a>
-      <a href="#ekranlar" (click)="scrollTo('ekranlar', $event)">Ekranlar</a>
-      <a href="#nasil-calisir" (click)="scrollTo('nasil-calisir', $event)">Nasıl çalışır</a>
-      <a href="#sss" (click)="scrollTo('sss', $event)">SSS</a>
-      <a routerLink="/blog">Blog</a>
+    <nav id="mobile-menu" class="mobile-menu wrap" [attr.aria-label]="c().nav.mobileAria">
+      <a href="#ozellikler" (click)="scrollTo('ozellikler', $event)">{{ c().nav.features }}</a>
+      <a href="#ekranlar" (click)="scrollTo('ekranlar', $event)">{{ c().nav.screens }}</a>
+      <a href="#nasil-calisir" (click)="scrollTo('nasil-calisir', $event)">{{ c().nav.how }}</a>
+      <a href="#sss" (click)="scrollTo('sss', $event)">{{ c().nav.faq }}</a>
+      <a routerLink="/blog">{{ c().nav.blog }}</a>
     </nav>
   }
 </header>
@@ -55,15 +56,13 @@
     <div class="hero__glow" aria-hidden="true"></div>
     <div class="wrap hero__grid">
       <div class="hero__copy">
-        <span class="pill"
-          ><span class="pill__dot"></span> Güzellik merkezleri için yeni nesil yönetim</span
-        >
+        <span class="pill"><span class="pill__dot"></span> {{ c().hero.pill }}</span>
         <h1 id="hero-title">
-          Güzellik merkezinizi <span class="grad">tek panelden</span> yönetin.
+          {{ c().hero.titleBefore }}<span class="grad">{{ c().hero.titleHighlight }}</span
+          >{{ c().hero.titleAfter }}
         </h1>
         <p class="lead">
-          Randevu takvimi, online randevu linki, AI randevu asistanı, müşteri CRM, paket-seans, kasa
-          ve stok takibi. OdivonPro Beauty ile merkezinizin tüm akışı tek ekranda, her cihazda.
+          {{ c().hero.lead }}
         </p>
         <div class="hero__cta">
           <a
@@ -71,27 +70,21 @@
             routerLink="/register"
             (click)="track('register', 'hero')"
           >
-            Hemen üye olun
-            <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
+            {{ c().hero.ctaPrimary }}
+            <span class="material-symbols-outlined flip-rtl" aria-hidden="true">arrow_forward</span>
           </a>
           <a class="btn btn--light btn--lg" href="#ekranlar" (click)="scrollTo('ekranlar', $event)">
             <span class="material-symbols-outlined" aria-hidden="true">play_circle</span>
-            Ekranları inceleyin
+            {{ c().hero.ctaSecondary }}
           </a>
         </div>
-        <ul class="hero__checks" aria-label="Öne çıkanlar">
-          <li>
-            <span class="material-symbols-outlined" aria-hidden="true">check_circle</span> Kurulum
-            gerektirmez
-          </li>
-          <li>
-            <span class="material-symbols-outlined" aria-hidden="true">check_circle</span> Kredi
-            kartı gerekmez
-          </li>
-          <li>
-            <span class="material-symbols-outlined" aria-hidden="true">check_circle</span> Türkçe
-            destek
-          </li>
+        <ul class="hero__checks" [attr.aria-label]="c().hero.checksAria">
+          @for (check of c().hero.checks; track $index) {
+            <li>
+              <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
+              {{ check }}
+            </li>
+          }
         </ul>
       </div>
 
@@ -99,31 +92,31 @@
         <button
           type="button"
           class="frame frame--hero"
-          (click)="openPreview(heroShot)"
-          aria-label="Genel bakış ekranını büyüt"
+          (click)="openPreview(heroShot())"
+          [attr.aria-label]="c().hero.zoomHero"
         >
           <span class="frame__bar" aria-hidden="true"
             ><i></i><i></i><i></i><em>beauty.odivon.com/dashboard</em></span
           >
           <img
-            [src]="heroShot.src"
-            [alt]="heroShot.alt"
-            [width]="heroShot.width"
-            [height]="heroShot.height"
+            [src]="heroShot().src"
+            [alt]="heroShot().alt"
+            [width]="heroShot().width"
+            [height]="heroShot().height"
             fetchpriority="high"
           />
         </button>
         <button
           type="button"
           class="phone"
-          (click)="openPreview(mobileShot)"
-          aria-label="Telefondan online randevu ekranını büyüt"
+          (click)="openPreview(mobileShot())"
+          [attr.aria-label]="c().hero.zoomMobile"
         >
           <img
-            [src]="mobileShot.src"
-            [alt]="mobileShot.alt"
-            [width]="mobileShot.width"
-            [height]="mobileShot.height"
+            [src]="mobileShot().src"
+            [alt]="mobileShot().alt"
+            [width]="mobileShot().width"
+            [height]="mobileShot().height"
             loading="lazy"
           />
         </button>
@@ -131,20 +124,26 @@
           <span class="float-card__icon float-card__icon--green"
             ><span class="material-symbols-outlined">event_available</span></span
           >
-          <div><small>Yeni online randevu</small><strong>Hydrafacial · 14:00</strong></div>
+          <div>
+            <small>{{ c().hero.floatA }}</small
+            ><strong>Hydrafacial · 14:00</strong>
+          </div>
         </div>
         <div class="float-card float-card--b" aria-hidden="true">
           <span class="float-card__icon float-card__icon--violet"
             ><span class="material-symbols-outlined">smart_toy</span></span
           >
-          <div><small>AI asistan</small><strong>WhatsApp’tan randevu oluşturdu</strong></div>
+          <div>
+            <small>{{ c().hero.floatB }}</small
+            ><strong>{{ c().hero.floatBValue }}</strong>
+          </div>
         </div>
       </div>
     </div>
 
     <div class="wrap">
-      <ul class="highlights" aria-label="Platform özeti">
-        @for (item of highlights; track item.label) {
+      <ul class="highlights" [attr.aria-label]="c().highlightsAria">
+        @for (item of highlights(); track item.icon) {
           <li>
             <span class="material-symbols-outlined" aria-hidden="true">{{ item.icon }}</span>
             <div>
@@ -158,10 +157,10 @@
   </section>
 
   <!-- Audiences -->
-  <section class="audiences wrap" aria-label="Kimler için">
-    <p>Her ölçekte güzellik işletmesi için tasarlandı</p>
+  <section class="audiences wrap" [attr.aria-label]="c().audiencesAria">
+    <p>{{ c().audiencesTitle }}</p>
     <ul>
-      @for (item of audiences; track item.label) {
+      @for (item of audiences(); track item.icon) {
         <li>
           <span class="material-symbols-outlined" aria-hidden="true">{{ item.icon }}</span
           >{{ item.label }}
@@ -174,15 +173,12 @@
   <section id="ekranlar" class="section" aria-labelledby="ekranlar-title">
     <div class="wrap">
       <div class="section__head">
-        <span class="eyebrow">Uygulamadan gerçek ekranlar</span>
-        <h2 id="ekranlar-title">Merkezinizin günlük akışı, olduğu gibi</h2>
-        <p>
-          Aşağıdaki görüntüler OdivonPro Beauty panelinden örnek verilerle alındı. Görüntüye
-          tıklayarak büyütebilirsiniz.
-        </p>
+        <span class="eyebrow">{{ c().screens.eyebrow }}</span>
+        <h2 id="ekranlar-title">{{ c().screens.title }}</h2>
+        <p>{{ c().screens.text }}</p>
       </div>
 
-      @for (item of showcases; track item.id; let odd = $odd) {
+      @for (item of showcases(); track item.id; let odd = $odd) {
         <article class="showcase" [class.showcase--reverse]="odd" [attr.id]="item.id">
           <div class="showcase__copy">
             <span class="showcase__icon"
@@ -205,7 +201,7 @@
             type="button"
             class="frame"
             (click)="openPreview(item.shot)"
-            [attr.aria-label]="item.eyebrow + ' ekranını büyüt'"
+            [attr.aria-label]="item.eyebrow + ' · ' + c().screens.zoom"
           >
             <span class="frame__bar" aria-hidden="true"><i></i><i></i><i></i></span>
             <img
@@ -225,12 +221,12 @@
   <section id="ozellikler" class="section section--tint" aria-labelledby="ozellikler-title">
     <div class="wrap">
       <div class="section__head">
-        <span class="eyebrow">Tüm özellikler</span>
-        <h2 id="ozellikler-title">İhtiyacınız olan her şey tek yerde</h2>
-        <p>Ayrı ayrı defterler, tablolar ve uygulamalar yerine tek, sade bir panel.</p>
+        <span class="eyebrow">{{ c().features.eyebrow }}</span>
+        <h2 id="ozellikler-title">{{ c().features.title }}</h2>
+        <p>{{ c().features.text }}</p>
       </div>
       <ul class="features">
-        @for (item of features; track item.title) {
+        @for (item of features(); track item.icon) {
           <li class="feature">
             <span class="feature__icon"
               ><span class="material-symbols-outlined" aria-hidden="true">{{
@@ -249,11 +245,11 @@
   <section id="nasil-calisir" class="section" aria-labelledby="nasil-title">
     <div class="wrap">
       <div class="section__head">
-        <span class="eyebrow">Nasıl çalışır</span>
-        <h2 id="nasil-title">Üç adımda kullanmaya başlayın</h2>
+        <span class="eyebrow">{{ c().steps.eyebrow }}</span>
+        <h2 id="nasil-title">{{ c().steps.title }}</h2>
       </div>
       <ol class="steps">
-        @for (step of steps; track step.title; let i = $index) {
+        @for (step of steps(); track step.icon; let i = $index) {
           <li class="step">
             <span class="step__no">{{ i + 1 }}</span>
             <span class="step__icon"
@@ -272,8 +268,8 @@
           routerLink="/register"
           (click)="track('register', 'steps')"
         >
-          Hesabınızı oluşturun
-          <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
+          {{ c().steps.cta }}
+          <span class="material-symbols-outlined flip-rtl" aria-hidden="true">arrow_forward</span>
         </a>
       </div>
     </div>
@@ -283,11 +279,11 @@
   <section id="sss" class="section section--tint" aria-labelledby="sss-title">
     <div class="wrap wrap--narrow">
       <div class="section__head">
-        <span class="eyebrow">Sık sorulan sorular</span>
-        <h2 id="sss-title">Merak ettikleriniz</h2>
+        <span class="eyebrow">{{ c().faq.eyebrow }}</span>
+        <h2 id="sss-title">{{ c().faq.title }}</h2>
       </div>
       <div class="faq">
-        @for (item of faqs; track item.q; let i = $index) {
+        @for (item of c().faq.items; track $index; let i = $index) {
           <div class="faq__item" [class.faq__item--open]="openFaq() === i">
             <h3>
               <button
@@ -311,11 +307,8 @@
   <section class="cta-band" aria-labelledby="cta-title">
     <div class="wrap cta-band__inner">
       <div>
-        <h2 id="cta-title">Merkezinizi bugün dijitale taşıyın</h2>
-        <p>
-          Birkaç dakikada üye olun, kurulum sihirbazıyla hizmetlerinizi ekleyin ve randevu almaya
-          başlayın.
-        </p>
+        <h2 id="cta-title">{{ c().cta.title }}</h2>
+        <p>{{ c().cta.text }}</p>
       </div>
       <div class="cta-band__actions">
         <a
@@ -323,14 +316,14 @@
           routerLink="/register"
           (click)="track('register', 'cta-band')"
         >
-          Üye Ol
-          <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
+          {{ c().register }}
+          <span class="material-symbols-outlined flip-rtl" aria-hidden="true">arrow_forward</span>
         </a>
         <a
           class="btn btn--outline-white btn--lg"
           routerLink="/login"
           (click)="track('login', 'cta-band')"
-          >Giriş Yap</a
+          >{{ c().login }}</a
         >
       </div>
     </div>
@@ -340,36 +333,36 @@
 <footer class="footer">
   <div class="wrap footer__inner">
     <div class="footer__brand">
-      <a class="brand" routerLink="/" aria-label="OdivonPro Beauty ana sayfa">
+      <a class="brand" routerLink="/" [attr.aria-label]="c().nav.homeAria">
         <span class="brand__mark" aria-hidden="true"
           ><span class="material-symbols-outlined">spa</span></span
         >
         <span class="brand__text"><strong>OdivonPro</strong><small>Beauty</small></span>
       </a>
-      <p>Güzellik, spa ve wellness merkezleri için bulut yönetim yazılımı.</p>
+      <p>{{ c().footer.tagline }}</p>
     </div>
-    <nav class="footer__links" aria-label="Alt bağlantılar">
+    <nav class="footer__links" [attr.aria-label]="c().footer.linksAria">
       <div>
-        <strong>Ürün</strong>
-        <a href="#ozellikler" (click)="scrollTo('ozellikler', $event)">Özellikler</a>
-        <a href="#ekranlar" (click)="scrollTo('ekranlar', $event)">Ekranlar</a>
-        <a routerLink="/portal">Müşteri portalı</a>
-        <a routerLink="/blog">Blog</a>
+        <strong>{{ c().footer.product }}</strong>
+        <a href="#ozellikler" (click)="scrollTo('ozellikler', $event)">{{ c().nav.features }}</a>
+        <a href="#ekranlar" (click)="scrollTo('ekranlar', $event)">{{ c().nav.screens }}</a>
+        <a routerLink="/portal">{{ c().footer.portal }}</a>
+        <a routerLink="/blog">{{ c().nav.blog }}</a>
       </div>
       <div>
-        <strong>Hesap</strong>
-        <a routerLink="/login" (click)="track('login', 'footer')">Giriş Yap</a>
-        <a routerLink="/register" (click)="track('register', 'footer')">Üye Ol</a>
+        <strong>{{ c().footer.account }}</strong>
+        <a routerLink="/login" (click)="track('login', 'footer')">{{ c().login }}</a>
+        <a routerLink="/register" (click)="track('register', 'footer')">{{ c().register }}</a>
       </div>
       <div>
-        <strong>Yasal</strong>
-        <a routerLink="/terms">Kullanım Şartları</a>
-        <a routerLink="/privacy">Gizlilik ve KVKK</a>
-        <a routerLink="/cookies">Çerez Politikası</a>
+        <strong>{{ c().footer.legal }}</strong>
+        <a routerLink="/terms">{{ c().footer.terms }}</a>
+        <a routerLink="/privacy">{{ c().footer.privacy }}</a>
+        <a routerLink="/cookies">{{ c().footer.cookies }}</a>
       </div>
     </nav>
   </div>
-  <div class="wrap footer__bottom">© {{ year }} OdivonPro. Tüm hakları saklıdır.</div>
+  <div class="wrap footer__bottom">© {{ year }} OdivonPro. {{ c().footer.rights }}</div>
 </footer>
 
 @if (preview(); as shot) {
@@ -380,7 +373,12 @@
     [attr.aria-label]="shot.alt"
     (click)="closePreview()"
   >
-    <button type="button" class="lightbox__close" aria-label="Kapat" (click)="closePreview()">
+    <button
+      type="button"
+      class="lightbox__close"
+      [attr.aria-label]="c().close"
+      (click)="closePreview()"
+    >
       <span class="material-symbols-outlined" aria-hidden="true">close</span>
     </button>
     <img [src]="shot.src" [alt]="shot.alt" [width]="shot.width" [height]="shot.height" />

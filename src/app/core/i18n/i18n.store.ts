@@ -18,8 +18,7 @@ export class I18nStore {
   readonly activeLanguageOption = computed(() => {
     const code = this.currentLang();
     return (
-      this.supportedLanguages().find((lang) => lang.code === code) ??
-      this.supportedLanguages()[0]
+      this.supportedLanguages().find((lang) => lang.code === code) ?? this.supportedLanguages()[0]
     );
   });
 

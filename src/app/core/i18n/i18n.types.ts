@@ -1,4 +1,4 @@
-export type SupportedLang = 'tr' | 'en' | 'de' | 'fr' | 'es' | 'ar';
+export type SupportedLang = 'tr' | 'en' | 'de' | 'fr' | 'es' | 'ar' | 'ru';
 export type Direction = 'ltr' | 'rtl';
 
 export interface LanguageOption {
@@ -19,4 +19,5 @@ export const SUPPORTED_LANGUAGES: LanguageOption[] = [
   { code: 'fr', label: 'Français', nativeName: 'Français', flag: '🇫🇷', dir: 'ltr' },
   { code: 'es', label: 'Español', nativeName: 'Español', flag: '🇪🇸', dir: 'ltr' },
   { code: 'ar', label: 'العربية', nativeName: 'العربية', flag: '🇦🇪', dir: 'rtl' },
+  { code: 'ru', label: 'Русский', nativeName: 'Русский', flag: '🇷🇺', dir: 'ltr' },
 ];

@@ -1,6 +1,8 @@
-import { Component, inject, linkedSignal } from '@angular/core';
+import { Component, computed, inject, linkedSignal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { CookieConsentService } from '../../../core/consent/cookie-consent.service';
+import { I18nStore } from '../../../core/i18n/i18n.store';
+import { COOKIE_CONSENT_TEXTS } from './cookie-consent.texts';
 
 @Component({
   selector: 'app-cookie-consent',
@@ -15,13 +17,11 @@ import { CookieConsentService } from '../../../core/consent/cookie-consent.servi
         aria-describedby="cc-text"
       >
         <div class="cc__body">
-          <h2 id="cc-title">Çerez tercihleriniz</h2>
+          <h2 id="cc-title">{{ tx().title }}</h2>
           <p id="cc-text">
-            Oturumunuzu güvenle açık tutmak için zorunlu çerezleri kullanıyoruz. İzin verirseniz
-            hizmeti geliştirmek için anonim kullanım istatistikleri (Google Analytics) toplar,
-            reklamlarımızın etkisini ölçmek için pazarlama çerezleri (Meta Pikseli) kullanırız.
-            Ayrıntılar için <a routerLink="/cookies">Çerez Politikası</a> ve
-            <a routerLink="/privacy">Gizlilik Politikası</a>.
+            {{ tx().text }} {{ tx().details }} <a routerLink="/cookies">{{ tx().cookies }}</a>
+            {{ tx().and }} <a routerLink="/privacy">{{ tx().privacy }}</a
+            >.
           </p>
           @if (showDetails()) {
             <ul class="cc__options">
@@ -29,8 +29,7 @@ import { CookieConsentService } from '../../../core/consent/cookie-consent.servi
                 <label>
                   <input type="checkbox" checked disabled />
                   <span
-                    ><strong>Zorunlu</strong> Oturum, güvenlik, dil ve tema tercihi.
-                    Kapatılamaz.</span
+                    ><strong>{{ tx().necessary }}</strong> {{ tx().necessaryText }}</span
                   >
                 </label>
               </li>
@@ -42,7 +41,7 @@ import { CookieConsentService } from '../../../core/consent/cookie-consent.servi
                     (change)="analytics.set($any($event.target).checked)"
                   />
                   <span
-                    ><strong>Analitik</strong> Anonim sayfa görüntüleme ve kullanım ölçümü.</span
+                    ><strong>{{ tx().analytics }}</strong> {{ tx().analyticsText }}</span
                   >
                 </label>
               </li>
@@ -54,8 +53,7 @@ import { CookieConsentService } from '../../../core/consent/cookie-consent.servi
                     (change)="marketing.set($any($event.target).checked)"
                   />
                   <span
-                    ><strong>Pazarlama</strong> Instagram ve Facebook reklamlarının üyeliğe
-                    dönüşümünü ölçme (Meta Pikseli).</span
+                    ><strong>{{ tx().marketing }}</strong> {{ tx().marketingText }}</span
                   >
                 </label>
               </li>
@@ -69,18 +67,18 @@ import { CookieConsentService } from '../../../core/consent/cookie-consent.servi
               class="cc__btn cc__btn--ghost"
               (click)="consent.save(analytics(), marketing())"
             >
-              Seçimimi kaydet
+              {{ tx().save }}
             </button>
           } @else {
             <button type="button" class="cc__btn cc__btn--ghost" (click)="showDetails.set(true)">
-              Tercihler
+              {{ tx().preferences }}
             </button>
           }
           <button type="button" class="cc__btn cc__btn--ghost" (click)="consent.rejectAll()">
-            Reddet
+            {{ tx().reject }}
           </button>
           <button type="button" class="cc__btn cc__btn--primary" (click)="consent.acceptAll()">
-            Tümünü kabul et
+            {{ tx().acceptAll }}
           </button>
         </div>
       </section>
@@ -140,7 +138,7 @@ import { CookieConsentService } from '../../../core/consent/cookie-consent.servi
       gap: 0.55rem;
     }
     .cc__options strong {
-      margin-right: 0.35rem;
+      margin-inline-end: 0.35rem;
     }
     .cc__options input {
       width: 1.05rem;
@@ -201,6 +199,8 @@ import { CookieConsentService } from '../../../core/consent/cookie-consent.servi
 })
 export class CookieConsentBanner {
   protected readonly consent = inject(CookieConsentService);
+  private readonly i18n = inject(I18nStore);
+  protected readonly tx = computed(() => COOKIE_CONSENT_TEXTS[this.i18n.currentLang()]);
   protected readonly showDetails = linkedSignal(
     () => this.consent.visible() && this.consent.decided(),
   );

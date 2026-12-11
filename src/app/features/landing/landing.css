@@ -142,7 +142,7 @@ a:focus-visible {
 .topnav {
   display: flex;
   gap: 1.6rem;
-  margin-left: 1rem;
+  margin-inline-start: 1rem;
 }
 .topnav a {
   color: #475569;
@@ -154,7 +154,7 @@ a:focus-visible {
   color: #4338ca;
 }
 .topbar__actions {
-  margin-left: auto;
+  margin-inline-start: auto;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -291,7 +291,7 @@ a:focus-visible {
   background: #fff;
   cursor: zoom-in;
   box-shadow: 0 30px 60px -25px rgb(15 23 42 / 0.35);
-  text-align: left;
+  text-align: start;
   transition:
     transform 0.25s ease,
     box-shadow 0.25s ease;
@@ -333,7 +333,7 @@ a:focus-visible {
   background: #34d399;
 }
 .frame__bar em {
-  margin-left: 10px;
+  margin-inline-start: 10px;
   font-style: normal;
   font-size: 0.7rem;
   font-weight: 600;
@@ -702,7 +702,7 @@ a:focus-visible {
   padding: 1.1rem 1.25rem;
   border: 0;
   background: none;
-  text-align: left;
+  text-align: start;
   font: inherit;
   font-size: 1rem;
   font-weight: 800;
@@ -926,4 +926,9 @@ a:focus-visible {
   .btn {
     transition: none;
   }
+}
+
+/* Right-to-left (Arabic): mirror direction arrows. */
+:host-context([dir='rtl']) .flip-rtl {
+  transform: scaleX(-1);
 }

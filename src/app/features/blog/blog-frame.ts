@@ -1,10 +1,11 @@
 import { Component } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { LiveChatWidget } from '../../shared/components/live-chat/live-chat';
 
 /** Header and footer shared by the public blog pages. */
 @Component({
   selector: 'app-blog-frame',
-  imports: [RouterLink],
+  imports: [RouterLink, LiveChatWidget],
   styleUrl: './blog.css',
   template: `
     <header class="blog-header">
@@ -42,6 +43,7 @@ import { RouterLink } from '@angular/router';
         <a routerLink="/cookies">Çerez Politikası</a>
       </div>
     </footer>
+    <app-live-chat />
   `,
 })
 export class BlogFrame {}

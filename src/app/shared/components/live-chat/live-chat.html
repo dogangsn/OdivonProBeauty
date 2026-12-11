@@ -1,0 +1,138 @@
+@if (open()) {
+  <section
+    class="lc-panel"
+    role="dialog"
+    aria-modal="false"
+    aria-labelledby="lc-title"
+    id="lc-panel"
+  >
+    <header class="lc-head">
+      <span class="lc-avatar" aria-hidden="true">O</span>
+      <div class="lc-head__text">
+        <h2 id="lc-title">{{ t().title }}</h2>
+        <p>
+          <span class="lc-dot" [class.lc-dot--off]="!online()" aria-hidden="true"></span>
+          {{ online() ? t().online + ' · ' + replyText() : t().offline }}
+        </p>
+      </div>
+      <button type="button" class="lc-icon-btn" [attr.aria-label]="t().close" (click)="close()">
+        <span class="material-symbols-outlined" aria-hidden="true">close</span>
+      </button>
+    </header>
+
+    <div class="lc-body" #messageList aria-live="polite">
+      <p class="lc-bubble lc-bubble--team">{{ t().intro }}</p>
+      @for (message of messages(); track message.id) {
+        <div class="lc-msg" [class.lc-msg--mine]="message.from === 'visitor'" [class.lc-msg--system]="message.from === 'system'">
+          <p class="lc-bubble" [class.lc-bubble--mine]="message.from === 'visitor'" [class.lc-bubble--team]="message.from === 'admin'">
+            <span class="visually-hidden">{{ message.from === 'visitor' ? t().you : t().team }}: </span>{{ messageText(message) }}
+          </p>
+          @if (message.from !== 'system') {
+            <time [attr.datetime]="message.createdAt">{{ message.createdAt | date: 'HH:mm' }}</time>
+          }
+        </div>
+      }
+      @if (closed()) {
+        <p class="lc-note">{{ t().closedNote }}</p>
+      }
+    </div>
+
+    <form class="lc-form" (submit)="$event.preventDefault(); submit()" novalidate>
+      @if (!chat()) {
+        <div class="lc-chips">
+          <button type="button" class="lc-chip" (click)="useChip(t().chipDemo)">{{ t().chipDemo }}</button>
+          <button type="button" class="lc-chip" (click)="useChip(t().chipTrial)">{{ t().chipTrial }}</button>
+          <button type="button" class="lc-chip" (click)="useChip(t().chipPricing)">{{ t().chipPricing }}</button>
+        </div>
+        <label class="lc-field">
+          <span>{{ t().message }}</span>
+          <textarea
+            #firstField
+            rows="3"
+            required
+            [attr.maxlength]="maxLength()"
+            [placeholder]="t().messagePlaceholder"
+            [value]="text()"
+            (input)="onInput('text', $event)"
+            (keydown)="onComposerKey($event)"
+          ></textarea>
+        </label>
+        <div class="lc-row">
+          <label class="lc-field">
+            <span>{{ t().name }}</span>
+            <input type="text" autocomplete="name" maxlength="100" [value]="name()" (input)="onInput('name', $event)" />
+          </label>
+          <label class="lc-field">
+            <span>{{ t().contact }}</span>
+            <input
+              type="text"
+              autocomplete="email"
+              inputmode="email"
+              maxlength="200"
+              aria-describedby="lc-contact-hint"
+              [value]="contact()"
+              (input)="onInput('contact', $event)"
+            />
+          </label>
+        </div>
+        <p class="lc-hint" id="lc-contact-hint">{{ t().contactHint }}</p>
+        <label class="lc-hp" aria-hidden="true">
+          Website
+          <input type="text" tabindex="-1" autocomplete="off" [value]="website()" (input)="onInput('website', $event)" />
+        </label>
+        <div #captchaBox class="lc-captcha"></div>
+      } @else {
+        <label class="lc-field lc-field--composer">
+          <span class="visually-hidden">{{ t().message }}</span>
+          <textarea
+            #firstField
+            rows="2"
+            required
+            [attr.maxlength]="maxLength()"
+            [placeholder]="t().writeReply"
+            [value]="text()"
+            (input)="onInput('text', $event)"
+            (keydown)="onComposerKey($event)"
+          ></textarea>
+        </label>
+      }
+
+      @if (error()) {
+        <p class="lc-error" role="alert">{{ error() }}</p>
+      }
+
+      <div class="lc-actions">
+        @if (chat()) {
+          <button type="button" class="lc-link" (click)="newChat()">{{ t().newChat }}</button>
+        } @else {
+          <p class="lc-privacy">
+            {{ t().privacy }} <a routerLink="/privacy">{{ t().privacyLink }}</a>
+          </p>
+        }
+        <button type="submit" class="lc-send" [disabled]="sending() || !text().trim()">
+          {{ sending() ? t().sending : t().send }}
+          <span class="material-symbols-outlined" aria-hidden="true">send</span>
+        </button>
+      </div>
+    </form>
+  </section>
+}
+
+<button
+  #launcherButton
+  type="button"
+  class="lc-launcher"
+  [class.lc-launcher--open]="open()"
+  aria-controls="lc-panel"
+  [attr.aria-expanded]="open()"
+  [attr.aria-label]="launcherLabel()"
+  (click)="toggle()"
+>
+  <span class="material-symbols-outlined" aria-hidden="true">{{ open() ? 'close' : 'chat' }}</span>
+  @if (!open()) {
+    <span class="lc-launcher__label">{{ t().launcher }}</span>
+  }
+  @if (unread() > 0 && !open()) {
+    <span class="lc-badge" aria-hidden="true">{{ unread() }}</span>
+  }
+</button>

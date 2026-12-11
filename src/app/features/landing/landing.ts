@@ -6,6 +6,7 @@ import {
   CtaTarget,
 } from '../../core/consent/conversion-tracking.service';
 import { SITE_NAME, SITE_URL } from '../../core/seo/site';
+import { LiveChatWidget } from '../../shared/components/live-chat/live-chat';
 
 export interface LandingShot {
   src: string;
@@ -47,7 +48,7 @@ const shot = (name: string, alt: string): LandingShot => ({
  * Signed-in users are sent to the panel by the route guard. No prices here on purpose.
  */
 @Component({
-  imports: [RouterLink],
+  imports: [RouterLink, LiveChatWidget],
   selector: 'app-landing',
   host: { '(document:keydown.escape)': 'closePreview()' },
   styleUrl: './landing.css',

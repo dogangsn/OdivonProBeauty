@@ -30,6 +30,13 @@ export class ConversionTrackingService {
     this.pixel.track('CompleteRegistration', { status: 'trial' });
   }
 
+  /** A visitor started a live chat from the promo pages; `withContact` when they left an e-mail or phone. */
+  chatStarted(withContact: boolean): void {
+    void this.analytics.logEvent('chat_started', { with_contact: withContact ? 'yes' : 'no' });
+    this.pixel.track('Contact', { content_name: 'live_chat' });
+    if (withContact) void this.analytics.logEvent('generate_lead', { method: 'live_chat' });
+  }
+
   login(): void {
     void this.analytics.logEvent('login', { method: 'email' });
   }

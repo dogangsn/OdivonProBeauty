@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, input, signal } from '@angular/core';
 import { I18nStore } from '../../core/i18n/i18n.store';
 import { SupportedLang } from '../../core/i18n/i18n.types';
 
@@ -11,6 +11,9 @@ import { SupportedLang } from '../../core/i18n/i18n.types';
   templateUrl: './language-selector.html',
 })
 export class LanguageSelector {
+  /** Topbar mode: flag-only square button, same size as the other icon buttons. */
+  readonly compact = input(false);
+
   protected readonly i18n = inject(I18nStore);
   protected readonly isOpen = signal(false);
 

@@ -1,14 +1,26 @@
 <!-- Dropdown Trigger Button -->
-<button
-  type="button"
-  (click)="toggleOpen($event)"
-  aria-label="Dil / Language"
-  class="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/60 text-xs font-semibold text-slate-700 dark:text-slate-200 shadow-2xs backdrop-blur-xs transition-all cursor-pointer"
->
-  <span class="text-base leading-none">{{ activeOption().flag }}</span>
-  <span class="hidden md:inline">{{ activeOption().nativeName }}</span>
-  <span class="material-symbols-outlined icon-size-3.5 text-slate-400">expand_more</span>
-</button>
+@if (compact()) {
+  <button
+    type="button"
+    (click)="toggleOpen($event)"
+    aria-label="Dil / Language"
+    [title]="activeOption().nativeName"
+    class="odv-icon-btn border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+  >
+    <span class="text-base leading-none">{{ activeOption().flag }}</span>
+  </button>
+} @else {
+  <button
+    type="button"
+    (click)="toggleOpen($event)"
+    aria-label="Dil / Language"
+    class="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/60 text-xs font-semibold text-slate-700 dark:text-slate-200 shadow-2xs backdrop-blur-xs transition-all cursor-pointer"
+  >
+    <span class="text-base leading-none">{{ activeOption().flag }}</span>
+    <span class="hidden md:inline">{{ activeOption().nativeName }}</span>
+    <span class="material-symbols-outlined icon-size-3.5 text-slate-400">expand_more</span>
+  </button>
+}
 
 <!-- Dropdown Menu -->
 @if (isOpen()) {

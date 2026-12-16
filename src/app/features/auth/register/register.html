@@ -202,6 +202,28 @@
             }}</small>
           }
 
+          <div class="control step" style="--s: 6">
+            <label for="reg-partner"
+              >Satış ortağı kodu <small class="partner-optional">(isteğe bağlı)</small></label
+            >
+            <div class="field">
+              <span class="material-symbols-outlined" aria-hidden="true">handshake</span>
+              <input
+                id="reg-partner"
+                autocomplete="off"
+                maxlength="16"
+                placeholder="Örn. PK7M2QXA"
+                aria-describedby="reg-partner-hint"
+                style="text-transform: uppercase"
+                [value]="partnerCode()"
+                (change)="setPartnerCode($any($event.target).value)"
+              />
+            </div>
+            <small id="reg-partner-hint" class="partner-hint"
+              >Sizi bir Odivon satış ortağı yönlendirdiyse kodunu yazın.</small
+            >
+          </div>
+
           <label class="consent step" style="--s: 6">
             <input type="checkbox" [formField]="registerForm.acceptedTerms" />
             <span class="consent__box" aria-hidden="true"

@@ -642,3 +642,14 @@ label small {
   color: #6d28d9;
   font-weight: 800;
 }
+
+.partner-optional {
+  font-weight: 500;
+  opacity: 0.7;
+}
+.partner-hint {
+  display: block;
+  margin: 0.3rem 0.2rem 0;
+  font-size: 0.72rem;
+  opacity: 0.75;
+}

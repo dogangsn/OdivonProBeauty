@@ -13,6 +13,7 @@ import { Router, RouterLink } from '@angular/router';
 import { Registration } from '../../../core/registration';
 import { ConversionTrackingService } from '../../../core/consent/conversion-tracking.service';
 import { AuthBackdrop } from '../auth-backdrop/auth-backdrop';
+import { pendingPartner, setPartnerCodeFromForm } from '../../../core/partner/partner-code';
 
 @Component({
   imports: [AuthBackdrop, FormField, RouterLink],
@@ -28,6 +29,11 @@ export class Register {
   protected readonly error = signal('');
   protected readonly isSubmitting = signal(false);
   protected readonly showPassword = signal(false);
+  /** Satış ortağı kodu: odivon.com bağlantısından gelir ya da burada yazılır. Kayıt isteğine eklenmez. */
+  protected readonly partnerCode = signal(pendingPartner()?.code ?? '');
+  protected setPartnerCode(value: string): void {
+    this.partnerCode.set(setPartnerCodeFromForm(value));
+  }
   protected readonly registerModel = signal({
     ownerName: '',
     businessName: '',

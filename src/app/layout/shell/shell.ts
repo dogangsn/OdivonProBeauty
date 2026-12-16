@@ -1,10 +1,12 @@
-import { Component, computed, inject, resource, signal } from '@angular/core';
+import { Component, computed, effect, inject, resource, signal } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ApiClient } from '../../core/api-client';
 import { Auth } from '../../core/auth';
 import { BranchRecord, IdentityProfile, NavSection } from '../../core/beauty.model';
 import { BranchService } from '../../core/branch.service';
+import { PartnerClaim } from '../../core/partner/partner-claim';
+import { partnerClaimNotice } from '../../core/partner/partner-code';
 import { I18nStore } from '../../core/i18n/i18n.store';
 import { TranslatePipe } from '../../core/i18n/translate.pipe';
 import { Theme } from '../../core/theme';
@@ -229,7 +231,21 @@ export class Shell {
     }).format(new Date());
   });
 
+  /** Satış ortağı kodu sonucu (ilk girişte bir kez). */
+  readonly partnerNotice = signal<{ ok: boolean; title: string; text: string } | null>(null);
+  private readonly partnerClaim = inject(PartnerClaim);
+  private partnerClaimStarted = false;
+
   constructor() {
+    // Yeni salonun ilk girişi: kayıtta ya da bağlantıyla gelen satış ortağı kodunu MainAPI'ye bildir (yalnız sahip).
+    effect(() => {
+      if (this.partnerClaimStarted || this.profile.value()?.role !== 'owner') return;
+      this.partnerClaimStarted = true;
+      void this.partnerClaim.run().then((result) => {
+        const notice = partnerClaimNotice(result);
+        if (notice) this.partnerNotice.set({ ok: result.status === 'claimed', ...notice });
+      });
+    });
     // Automatically ensure the section containing the current route is expanded
     const currentUrl = this.router.url;
     for (const section of this.sections) {

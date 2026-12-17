@@ -203,6 +203,13 @@ export const routes: Routes = [
           import('./features/subscription/subscription').then((m) => m.Subscription),
       },
       {
+        // PayTR ödeme sayfasından dönüş (MainApi returnUrl). Kilitli hesapta da açılır.
+        path: 'subscription-result',
+        title: 'Ödeme sonucu',
+        loadComponent: () =>
+          import('./features/subscription/subscription-result').then((m) => m.SubscriptionResult),
+      },
+      {
         path: 'support',
         title: 'Destek talepleri',
         loadComponent: () => import('./features/support/support').then((m) => m.Support),

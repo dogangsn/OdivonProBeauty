@@ -64,6 +64,29 @@ interface SaasPaymentsResponse {
   data?: SaasPaymentApiItem[];
 }
 
+/** Fatura/iletişim bilgisi: PayTR ödeme sayfası ve MainApi checkout bunları ister. Kart bilgisi yok. */
+export interface CheckoutBuyer {
+  name: string;
+  surname: string;
+  identityNumber: string;
+  email: string;
+  gsmNumber: string;
+  address: string;
+  city: string;
+}
+
+/** MainApi ödeme oturumu (`/payments/sessions/:id`). */
+export interface PaymentSessionInfo {
+  id: string;
+  status: 'initializing' | 'pending' | 'succeeded' | 'failed' | 'abandoned' | string;
+  provider?: string;
+  mode?: 'sandbox' | 'live' | null;
+  paymentPageUrl?: string | null;
+  planId?: string | null;
+  billingCycle?: string | null;
+  amountKurus?: number;
+}
+
 /** Shown until MainApi answers; it never unlocks or locks anything on its own. */
 function createUnknownState(): TenantSubscriptionState {
   return {
@@ -373,6 +396,61 @@ export class SubscriptionService {
     }
   }
 
+  /**
+   * Gerçek ödeme: MainApi'de abonelik siparişi açar, ardından platform sağlayıcısında (PayTR)
+   * ödeme sayfası başlatır. Kart bilgisi bu panelden hiç geçmez; tutarı MainApi belirler.
+   * Dönen `paymentPageUrl` PayTR'nin güvenli ödeme sayfasıdır.
+   */
+  async startCheckout(
+    planId: SubscriptionPlanId,
+    cycle: SubscriptionCycle,
+    buyer: CheckoutBuyer,
+  ): Promise<{ success: true; paymentPageUrl: string; sessionId: string } | { success: false; message: string }> {
+    try {
+      const order = await firstValueFrom(
+        this.http.post<{ success?: boolean; data?: { id: string } } & { id?: string }>(
+          `${this.apiBaseUrl}/payments/saas-orders`,
+          { planId, billingCycle: cycle },
+        ),
+      );
+      const orderId = order?.data?.id ?? order?.id;
+      if (!orderId) return { success: false, message: 'Abonelik siparişi oluşturulamadı.' };
+      const checkout = await firstValueFrom(
+        this.http.post<{ success?: boolean; data?: PaymentSessionInfo } & Partial<PaymentSessionInfo>>(
+          `${this.apiBaseUrl}/payments/checkout`,
+          { source: 'saas_subscription', sourceId: orderId, country: 'Turkey', ...buyer },
+        ),
+      );
+      const session = (checkout?.data ?? checkout) as PaymentSessionInfo;
+      if (!session?.paymentPageUrl) {
+        return { success: false, message: 'Ödeme sayfası açılamadı. Lütfen tekrar deneyin.' };
+      }
+      return { success: true, paymentPageUrl: session.paymentPageUrl, sessionId: session.id };
+    } catch (error) {
+      return { success: false, message: checkoutErrorMessage(error) };
+    }
+  }
+
+  /** Ödeme dönüşünde oturumun durumu; başarılıysa abonelik durumu da yenilenir. */
+  async paymentSession(id: string): Promise<PaymentSessionInfo | null> {
+    try {
+      const res = await firstValueFrom(
+        this.http.get<{ success?: boolean; data?: PaymentSessionInfo } & Partial<PaymentSessionInfo>>(
+          `${this.apiBaseUrl}/payments/sessions/${encodeURIComponent(id)}`,
+        ),
+      );
+      const session = (res?.data ?? res) as PaymentSessionInfo;
+      if (session?.status === 'succeeded') {
+        this.statusLoadedAt = 0;
+        await this.reloadStatus();
+        this.syncWithBackendPayments();
+      }
+      return session ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   /** Test tool (only where MainApi allows demo billing): ends the trial on the server. */
   async expireTrialSimulate(): Promise<void> {
     await firstValueFrom(
@@ -402,4 +480,19 @@ export class SubscriptionService {
 function errorMessage(error: unknown): string {
   const body = (error as { error?: { error?: { message?: string }; message?: string } })?.error;
   return body?.error?.message ?? body?.message ?? 'Abonelik başlatılamadı. Lütfen tekrar deneyin.';
+}
+
+function checkoutErrorMessage(error: unknown): string {
+  const raw = errorMessage(error);
+  if (/not available yet/i.test(raw)) {
+    return 'Online ödeme şu anda kullanılamıyor. Lütfen destek ekibimizle iletişime geçin.';
+  }
+  if (/already being processed/i.test(raw)) {
+    return 'Bu sipariş için bir ödeme zaten başlatıldı. Birkaç saniye sonra tekrar deneyin.';
+  }
+  if (/identityNumber/i.test(raw)) return 'T.C. kimlik / vergi numarası 11 haneli olmalıdır.';
+  if (/email/i.test(raw)) return 'Geçerli bir e-posta adresi girin.';
+  return raw === 'Abonelik başlatılamadı. Lütfen tekrar deneyin.'
+    ? 'Ödeme başlatılamadı. Lütfen tekrar deneyin.'
+    : raw;
 }

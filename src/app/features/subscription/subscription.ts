@@ -2,13 +2,13 @@ import { CurrencyPipe, DatePipe, registerLocaleData } from '@angular/common';
 import localeTr from '@angular/common/locales/tr';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
 import {
   SubscriptionCycle,
   SubscriptionPlan,
   SubscriptionPlanId,
 } from '../../core/subscription/subscription.model';
 import { SubscriptionService } from '../../core/subscription/subscription.service';
+import { Auth } from '../../core/auth';
 import { environment } from '../../../environments/environment';
 
 registerLocaleData(localeTr);
@@ -21,7 +21,7 @@ registerLocaleData(localeTr);
 })
 export class Subscription {
   protected readonly subService = inject(SubscriptionService);
-  private readonly router = inject(Router);
+  private readonly auth = inject(Auth);
   protected readonly showSimulator = Boolean(environment.showBillingSimulator);
   protected readonly paymentError = signal('');
 
@@ -32,30 +32,24 @@ export class Subscription {
   protected readonly checkoutModalOpen = signal(false);
   protected readonly selectedPlanForCheckout = signal<SubscriptionPlan | null>(null);
   protected readonly paymentProcessing = signal(false);
-  protected readonly paymentSuccess = signal(false);
-  protected readonly generatedReceiptNo = signal('');
 
-  // 3D Secure modal state
-  protected readonly threeDSecureModalOpen = signal(false);
-  protected readonly otpCode = signal('');
-  protected readonly otpCountdown = signal(120);
+  // Fatura / iletişim bilgileri. Kart bilgisi burada alınmaz: PayTR'nin güvenli sayfasında girilir.
+  protected readonly buyerName = signal('');
+  protected readonly buyerSurname = signal('');
+  protected readonly identityNumber = signal('');
+  protected readonly buyerEmail = signal(this.auth.currentUser()?.email ?? '');
+  protected readonly buyerPhone = signal('');
+  protected readonly buyerAddress = signal('');
+  protected readonly buyerCity = signal('');
 
-  // Card form state
-  protected readonly cardNumber = signal('');
-  protected readonly cardHolder = signal('Güzellik Merkezi Sahibi');
-  protected readonly cardExpiry = signal('12/28');
-  protected readonly cardCvv = signal('888');
-  protected readonly companyTitle = signal('Odivon Beauty Güzellik Merkezi Ltd.');
-  protected readonly taxNumber = signal('1234567890');
-  protected readonly taxOffice = signal('Kadıköy V.D.');
-
-  // Card brand detection
-  protected readonly cardBrand = computed<'visa' | 'mastercard' | 'troy' | 'card'>(() => {
-    const raw = this.cardNumber().replace(/\s+/g, '');
-    if (raw.startsWith('4')) return 'visa';
-    if (raw.startsWith('5')) return 'mastercard';
-    if (raw.startsWith('9792')) return 'troy';
-    return 'card';
+  /** Formda eksik/yanlış alan varsa ilk hatanın metni, yoksa boş. */
+  protected readonly buyerFormError = computed(() => {
+    if (!this.buyerName().trim() || !this.buyerSurname().trim()) return 'Ad ve soyad girin.';
+    if (!/^\d{11}$/.test(this.identityNumber().trim())) return 'T.C. kimlik numarası 11 haneli olmalıdır.';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(this.buyerEmail().trim())) return 'Geçerli bir e-posta adresi girin.';
+    if (this.buyerPhone().replace(/\D/g, '').length < 10) return 'Geçerli bir cep telefonu girin.';
+    if (!this.buyerAddress().trim() || !this.buyerCity().trim()) return 'Fatura adresi ve şehir girin.';
+    return '';
   });
 
   // Calculate pricing breakdown for current checkout
@@ -78,7 +72,6 @@ export class Subscription {
 
   protected openCheckout(plan: SubscriptionPlan): void {
     this.selectedPlanForCheckout.set(plan);
-    this.paymentSuccess.set(false);
     this.paymentError.set('');
     this.checkoutModalOpen.set(true);
   }
@@ -86,83 +79,44 @@ export class Subscription {
   protected closeCheckout(): void {
     if (this.paymentProcessing()) return;
     this.checkoutModalOpen.set(false);
-    this.threeDSecureModalOpen.set(false);
   }
 
-  protected formatCardNumber(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    let val = input.value.replace(/\D/g, '').substring(0, 16);
-    const parts = val.match(/[\s\S]{1,4}/g) || [];
-    input.value = parts.join(' ');
-    this.cardNumber.set(input.value);
-  }
-
-  protected formatExpiry(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    let val = input.value.replace(/\D/g, '').substring(0, 4);
-    if (val.length >= 3) {
-      val = `${val.slice(0, 2)}/${val.slice(2)}`;
-    }
-    input.value = val;
-    this.cardExpiry.set(input.value);
-  }
-
-  protected proceedTo3DSecure(): void {
-    this.paymentProcessing.set(true);
-    // Simulate brief card verification
-    setTimeout(() => {
-      this.paymentProcessing.set(false);
-      this.threeDSecureModalOpen.set(true);
-      this.startOtpTimer();
-    }, 700);
-  }
-
-  protected fillDemoOtp(): void {
-    this.otpCode.set('549182');
-  }
-
-  private startOtpTimer(): void {
-    this.otpCountdown.set(120);
-    const interval = setInterval(() => {
-      if (this.otpCountdown() <= 1 || !this.threeDSecureModalOpen()) {
-        clearInterval(interval);
-      } else {
-        this.otpCountdown.update((v) => v - 1);
-      }
-    }, 1000);
-  }
-
-  protected async confirmOtpAndSubscribe(): Promise<void> {
+  /**
+   * MainApi'de sipariş + PayTR ödeme oturumu açar ve tarayıcıyı PayTR'nin güvenli ödeme sayfasına
+   * yönlendirir. Ödeme sonucu PayTR bildirimiyle MainApi'ye gelir; tarayıcı /subscription-result'a döner.
+   */
+  protected async startPayment(): Promise<void> {
     const plan = this.selectedPlanForCheckout();
-    if (!plan) return;
-
-    this.paymentProcessing.set(true);
-
-    try {
-      const res = await this.subService.subscribe(
-        plan.id,
-        this.selectedCycle(),
-        this.cardHolder()
-      );
-
-      this.threeDSecureModalOpen.set(false);
-      if (!res.success) {
-        this.paymentError.set(res.message ?? 'Abonelik başlatılamadı.');
-        return;
-      }
-      this.paymentError.set('');
-      this.generatedReceiptNo.set(res.receiptNo);
-      this.paymentSuccess.set(true);
-    } catch {
-      // Handled
-    } finally {
-      this.paymentProcessing.set(false);
+    if (!plan || this.paymentProcessing()) return;
+    const formError = this.buyerFormError();
+    if (formError) {
+      this.paymentError.set(formError);
+      return;
     }
+    this.paymentError.set('');
+    this.paymentProcessing.set(true);
+    const digits = this.buyerPhone().replace(/\D/g, '').slice(-10);
+    const result = await this.subService.startCheckout(plan.id, this.selectedCycle(), {
+      name: this.buyerName().trim(),
+      surname: this.buyerSurname().trim(),
+      identityNumber: this.identityNumber().trim(),
+      email: this.buyerEmail().trim(),
+      gsmNumber: `+90${digits}`,
+      address: this.buyerAddress().trim(),
+      city: this.buyerCity().trim(),
+    });
+    if (!result.success) {
+      this.paymentProcessing.set(false);
+      this.paymentError.set(result.message);
+      return;
+    }
+    // Spinner açık kalır: sayfa PayTR'ye geçiyor.
+    this.redirect(result.paymentPageUrl);
   }
 
-  protected async finishAndGoToDashboard(): Promise<void> {
-    this.checkoutModalOpen.set(false);
-    await this.router.navigateByUrl('/dashboard');
+  /** Testlerde değiştirilebilsin diye ayrı. */
+  protected redirect(url: string): void {
+    window.location.assign(url);
   }
 
   // Simulator tools

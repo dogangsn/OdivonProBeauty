@@ -55,42 +55,69 @@ describe('Subscription Component', () => {
     expect(component['checkoutSummary']().total).toBe(proPlan.monthlyPrice);
   });
 
-  it('detects card brands accurately', () => {
-    component['cardNumber'].set('4000 1234 5678 9010');
-    expect(component['cardBrand']()).toBe('visa');
-
-    component['cardNumber'].set('5400 1234 5678 9010');
-    expect(component['cardBrand']()).toBe('mastercard');
-
-    component['cardNumber'].set('9792 1234 5678 9010');
-    expect(component['cardBrand']()).toBe('troy');
-  });
-
-  it('unlocks only after MainApi records the subscription', async () => {
+  it('does not ask for card details; it starts a PayTR checkout via MainApi', async () => {
     const http = TestBed.inject(HttpTestingController);
-    http
-      .match((req) => req.url.endsWith('/beauty/saas-billing/status'))
-      .forEach((req) => req.flush({ success: true, data: { membershipStatus: 'expired', daysLeft: -8 } }));
-    await Promise.resolve();
-    expect(subService.isLocked()).toBe(true);
-
+    const el: HTMLElement = fixture.nativeElement;
     const proPlan = subService.plans.find((p) => p.id === 'pro')!;
     component['openCheckout'](proPlan);
-    component['setCycle']('monthly');
-    component['otpCode'].set('549182');
+    fixture.detectChanges();
+    expect(el.querySelector('#checkoutCardNumber')).toBeNull();
+    expect(el.textContent).toContain('PayTR');
 
-    const done = component['confirmOtpAndSubscribe']();
-    http
-      .expectOne((req) => req.url.endsWith('/beauty/saas-billing/subscribe'))
-      .flush({ success: true, data: { receiptNo: 'ODV-20261111-ABCD1234' } });
+    // Eksik bilgi: istek gitmez.
+    await component['startPayment']();
+    expect(component['paymentError']()).not.toBe('');
+    http.expectNone((req) => req.url.endsWith('/payments/saas-orders'));
+
+    component['buyerName'].set('Ayşe');
+    component['buyerSurname'].set('Yılmaz');
+    component['identityNumber'].set('12345678901');
+    component['buyerEmail'].set('ayse@example.com');
+    component['buyerPhone'].set('0532 111 22 33');
+    component['buyerAddress'].set('Moda Cad. 1');
+    component['buyerCity'].set('İstanbul');
+    const redirected: string[] = [];
+    component['redirect'] = (url: string) => redirected.push(url);
+
+    const done = component['startPayment']();
+    const order = http.expectOne((req) => req.url.endsWith('/payments/saas-orders'));
+    expect(order.request.body).toEqual({ planId: 'pro', billingCycle: 'monthly' });
+    order.flush({ success: true, data: { id: 'order-1', planId: 'pro', billingCycle: 'monthly', amountKurus: 19900 } });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    http
-      .expectOne((req) => req.url.endsWith('/beauty/saas-billing/status'))
-      .flush({ success: true, data: { membershipStatus: 'active', daysLeft: 30 } });
+    const checkout = http.expectOne((req) => req.url.endsWith('/payments/checkout'));
+    expect(checkout.request.body).toMatchObject({
+      source: 'saas_subscription',
+      sourceId: 'order-1',
+      identityNumber: '12345678901',
+      gsmNumber: '+905321112233',
+    });
+    expect(JSON.stringify(checkout.request.body)).not.toMatch(/card|cvv/i);
+    checkout.flush({ success: true, data: { id: 'sess-1', status: 'pending', paymentPageUrl: 'https://www.paytr.com/odeme/guvenli/tok' } });
     await done;
 
-    expect(component['paymentSuccess']()).toBe(true);
-    expect(component['generatedReceiptNo']()).toContain('ODV-');
-    expect(subService.isLocked()).toBe(false);
+    expect(redirected).toEqual(['https://www.paytr.com/odeme/guvenli/tok']);
+  });
+
+  it('shows the MainApi reason when online payment is not available', async () => {
+    const http = TestBed.inject(HttpTestingController);
+    component['openCheckout'](subService.plans[0]);
+    component['buyerName'].set('Ayşe');
+    component['buyerSurname'].set('Yılmaz');
+    component['identityNumber'].set('12345678901');
+    component['buyerEmail'].set('ayse@example.com');
+    component['buyerPhone'].set('5321112233');
+    component['buyerAddress'].set('Moda Cad. 1');
+    component['buyerCity'].set('İstanbul');
+
+    const done = component['startPayment']();
+    http.expectOne((req) => req.url.endsWith('/payments/saas-orders')).flush({ success: true, data: { id: 'o2' } });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    http
+      .expectOne((req) => req.url.endsWith('/payments/checkout'))
+      .flush({ success: false, error: { message: 'Online subscription payment is not available yet' } }, { status: 409, statusText: 'Conflict' });
+    await done;
+
+    expect(component['paymentError']()).toContain('Online ödeme şu anda kullanılamıyor');
+    expect(component['paymentProcessing']()).toBe(false);
   });
 });

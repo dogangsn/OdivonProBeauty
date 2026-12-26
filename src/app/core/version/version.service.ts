@@ -51,6 +51,7 @@ export class VersionService {
       const sub = this.sw.versionUpdates.subscribe(async (event) => {
         console.info('[VersionService] ServiceWorker event:', event.type);
         if (event.type === 'VERSION_DETECTED' || event.type === 'VERSION_READY') {
+          if (!(await this.auth.isReadyAndAuthenticated())) return;
           await this.checkRemote();
           if (!this.available()) {
             this.forced.set(true);
@@ -191,6 +192,11 @@ export class VersionService {
 
   private async checkRemote(): Promise<void> {
     if (isDevMode()) return;
+    // Visitors who are not signed in (the landing page, blog, online booking, and search
+    // engine crawlers) get the new build on their next page load anyway. Forcing the
+    // update on them sent them to /login after the countdown, which Google reported as
+    // "Page with redirect" for the landing URLs (its renderer runs a cached older bundle).
+    if (!(await this.auth.isReadyAndAuthenticated())) return;
     try {
       const response = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' });
       if (!response.ok) return;

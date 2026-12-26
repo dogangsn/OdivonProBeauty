@@ -8,17 +8,18 @@ import {
   User,
   getAuth,
   onAuthStateChanged,
-  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPhoneNumber,
   signOut,
 } from 'firebase/auth';
 import { environment } from '../../environments/environment';
 import { BeautyRole } from './beauty.model';
+import { PasswordLinks } from './password-links';
 
 @Service()
 export class Auth {
   private readonly router = inject(Router);
+  private readonly passwordLinks = inject(PasswordLinks);
   private readonly app: FirebaseApp = getApps().length
     ? getApp()
     : initializeApp(environment.firebase);
@@ -74,7 +75,7 @@ export class Auth {
   }
 
   resetPassword(email: string): Promise<void> {
-    return sendPasswordResetEmail(this.firebaseAuth, email);
+    return this.passwordLinks.request(email);
   }
 
   async openDashboard(): Promise<void> {

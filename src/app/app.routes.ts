@@ -98,6 +98,12 @@ export const routes: Routes = [
       import('./features/auth/verify-email/verify-email').then((m) => m.VerifyEmail),
   },
   {
+    path: 'sifre-belirle',
+    title: 'Şifre belirleme',
+    loadComponent: () =>
+      import('./features/auth/set-password/set-password').then((m) => m.SetPassword),
+  },
+  {
     path: 'auth/verify-email',
     redirectTo: 'verify-email',
   },

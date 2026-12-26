@@ -88,9 +88,9 @@ export class Login {
     }
     try {
       await this.auth.resetPassword(emailAddress);
-      this.notice.set('Şifre yenileme bağlantısı e-posta adresinize gönderildi.');
+      this.notice.set('Bu adrese ait bir hesap varsa şifre yenileme bağlantısını gönderdik.');
     } catch {
-      this.error.set('Şifre yenileme isteği tamamlanamadı. E-posta adresinizi kontrol edin.');
+      this.error.set('Şifre yenileme isteği tamamlanamadı. E-posta adresinizi kontrol edip biraz sonra tekrar deneyin.');
     }
   }
 }

@@ -10,6 +10,7 @@ import {
   INITIAL_SMS_TEMPLATES,
 } from './sms-demo-data';
 import {
+  SmsGatewayStatus,
   SmsLog,
   SmsLogStatus,
   SmsProvider,
@@ -18,9 +19,23 @@ import {
   SmsTemplate,
 } from './sms.model';
 
-const STORAGE_KEY_PROVIDERS = 'odivon:sms:providers';
-const STORAGE_KEY_TEMPLATES = 'odivon:sms:templates';
-const STORAGE_KEY_LOGS = 'odivon:sms:logs';
+// v2: eski demo kayıtları (sahte bakiye ve gönderimler) tarayıcıdan geri yüklenmesin.
+const STORAGE_KEY_PROVIDERS = 'odivon:sms:v2:providers';
+const STORAGE_KEY_TEMPLATES = 'odivon:sms:v2:templates';
+const STORAGE_KEY_LOGS = 'odivon:sms:v2:logs';
+
+interface SendResponse {
+  ok: boolean;
+  error: string | null;
+  log: BeautyRecord;
+}
+
+interface TestResponse {
+  ok: boolean;
+  balance: number | null;
+  message: string | null;
+  testedAt: string;
+}
 
 @Service()
 export class SmsService {
@@ -36,6 +51,8 @@ export class SmsService {
   readonly providers = signal<SmsProvider[]>(INITIAL_SMS_PROVIDERS);
   readonly templates = signal<SmsTemplate[]>(INITIAL_SMS_TEMPLATES);
   readonly logs = signal<SmsLog[]>(INITIAL_SMS_LOGS);
+  /** Otomatik SMS'in gerçekten gidip gidemeyeceği (MainApi'nin cevabı). */
+  readonly gatewayStatus = signal<SmsGatewayStatus | null>(null);
 
   // Derived: Default Provider
   readonly defaultProvider = computed<SmsProvider>(() => {
@@ -59,13 +76,13 @@ export class SmsService {
 
     const deliveredCount = logsList.filter((l) => l.status === 'delivered').length;
     const deliveredRate =
-      logsList.length > 0 ? Math.round((deliveredCount / logsList.length) * 100) : 98;
+      logsList.length > 0 ? Math.round((deliveredCount / logsList.length) * 100) : 0;
 
     const totalCredits = providersList.reduce((sum, p) => sum + (p.balance || 0), 0);
     const activeCount = providersList.filter((p) => p.isActive).length;
 
     return {
-      totalSentThisMonth: sentThisMonth || logsList.length,
+      totalSentThisMonth: sentThisMonth,
       deliveredRate,
       totalCreditsRemaining: totalCredits,
       activeProvidersCount: activeCount,
@@ -130,7 +147,7 @@ export class SmsService {
     this.isSyncing.set(true);
 
     try {
-      const [providersRes, templatesRes, logsRes] = await Promise.all([
+      const [providersRes, templatesRes, logsRes, statusRes] = await Promise.all([
         firstValueFrom(this.api.list<BeautyRecord>('sms-providers', { limit: 100 })).catch(
           () => null,
         ),
@@ -140,7 +157,11 @@ export class SmsService {
         firstValueFrom(this.api.list<BeautyRecord>('sms-logs', { limit: 100 })).catch(
           () => null,
         ),
+        firstValueFrom(this.api.request<SmsGatewayStatus>('GET', 'beauty/sms/status')).catch(
+          () => null,
+        ),
       ]);
+      this.gatewayStatus.set(statusRes?.data ?? null);
 
       // 1. Providers
       const remoteProv = providersRes?.data ?? [];
@@ -212,8 +233,12 @@ export class SmsService {
     }
 
     if (seededList.length > 0) {
-      this.providers.set(seededList);
-      this.saveToLocal(STORAGE_KEY_PROVIDERS, seededList);
+      // Seed sırasında kullanıcı bir şeyi değiştirmiş olabilir: yalnızca doc id'lerini ekle.
+      const ids = new Map(seededList.map((p) => [p.id, p.firestoreDocId]));
+      this.providers.update((list) =>
+        list.map((p) => ({ ...p, firestoreDocId: p.firestoreDocId ?? ids.get(p.id) })),
+      );
+      this.saveToLocal(STORAGE_KEY_PROVIDERS, this.providers());
     }
   }
 
@@ -247,8 +272,11 @@ export class SmsService {
     }
 
     if (seededList.length > 0) {
-      this.templates.set(seededList);
-      this.saveToLocal(STORAGE_KEY_TEMPLATES, seededList);
+      const ids = new Map(seededList.map((t) => [t.id, t.firestoreDocId]));
+      this.templates.update((list) =>
+        list.map((t) => ({ ...t, firestoreDocId: t.firestoreDocId ?? ids.get(t.id) })),
+      );
+      this.saveToLocal(STORAGE_KEY_TEMPLATES, this.templates());
     }
   }
 
@@ -263,25 +291,33 @@ export class SmsService {
       const defaultMeta = INITIAL_SMS_PROVIDERS.find((p) => p.id === pId);
       const existing = currentList.find((p) => p.id === pId);
 
+      const verifiedAt = (row['credentialsVerifiedAt'] as string) || undefined;
       const prov: SmsProvider = {
         id: pId,
         firestoreDocId: row.id,
         name: (row['providerName'] as string) || (row['name'] as string) || defaultMeta?.name || 'SMS Sağlayıcı',
-        tagline: (row['tagline'] as string) || defaultMeta?.tagline || '',
-        badge: (row['badge'] as string) || defaultMeta?.badge,
-        originator: (row['originator'] as string) || defaultMeta?.originator || 'ODIVONPRO',
-        isActive: typeof row['isActive'] === 'boolean' ? row['isActive'] : existing?.isActive ?? true,
+        tagline: defaultMeta?.tagline || (row['tagline'] as string) || '',
+        badge: defaultMeta?.badge,
+        originator: (row['originator'] as string) ?? '',
+        isActive: typeof row['isActive'] === 'boolean' ? row['isActive'] : existing?.isActive ?? false,
         isDefault: typeof row['isDefault'] === 'boolean' ? row['isDefault'] : existing?.isDefault ?? false,
-        balance: typeof row['balance'] === 'number' ? row['balance'] : defaultMeta?.balance ?? 1500,
-        lastTestedAt: (row['lastTestedAt'] as string) || existing?.lastTestedAt,
-        lastTestStatus: (row['lastTestStatus'] as 'success' | 'failed' | 'untested') || existing?.lastTestStatus,
+        // Bakiye yalnızca sağlayıcıdan doğrulanınca anlamlı; eski demo bakiyeleri gösterilmez.
+        balance: verifiedAt && typeof row['balance'] === 'number' ? row['balance'] : 0,
+        lastTestedAt: (row['lastTestedAt'] as string) || undefined,
+        lastTestStatus: verifiedAt
+          ? 'success'
+          : row['lastTestStatus'] === 'failed' && row['lastTestMessage']
+            ? 'failed'
+            : 'untested',
+        lastTestMessage: (row['lastTestMessage'] as string) || undefined,
+        verifiedAt,
         credentials: {
-          username: (row['username'] as string) || existing?.credentials.username,
-          password: (row['password'] as string) || existing?.credentials.password,
-          apiKey: (row['apiKey'] as string) || existing?.credentials.apiKey,
-          apiSecret: (row['apiSecret'] as string) || existing?.credentials.apiSecret,
-          accountSid: (row['accountSid'] as string) || existing?.credentials.accountSid,
-          authToken: (row['authToken'] as string) || existing?.credentials.authToken,
+          username: (row['username'] as string) || undefined,
+          password: (row['password'] as string) || undefined,
+          apiKey: (row['apiKey'] as string) || undefined,
+          apiSecret: (row['apiSecret'] as string) || undefined,
+          accountSid: (row['accountSid'] as string) || undefined,
+          authToken: (row['authToken'] as string) || undefined,
         },
       };
 
@@ -320,6 +356,8 @@ export class SmsService {
         triggerEvent: (row['triggerEvent'] as string) || defaultMeta?.triggerEvent || '',
         timingHours: typeof row['timingHours'] === 'number' ? row['timingHours'] : defaultMeta?.timingHours,
         defaultSenderTitle: (row['defaultSenderTitle'] as string) || defaultMeta?.defaultSenderTitle || 'ODIVONPRO',
+        channel: row['channel'] === 'whatsapp' ? 'whatsapp' : 'sms',
+        whatsappTemplate: (row['whatsappTemplate'] as string) || undefined,
       };
 
       updated.push(tmpl);
@@ -336,7 +374,14 @@ export class SmsService {
   }
 
   private reconcileLogs(remoteList: BeautyRecord[]): void {
-    const updated: SmsLog[] = remoteList.map((row) => ({
+    const updated = this.mapLogs(remoteList);
+    updated.sort((a, b) => b.sentAt.localeCompare(a.sentAt));
+    this.logs.set(updated);
+    this.saveToLocal(STORAGE_KEY_LOGS, updated);
+  }
+
+  private mapLogs(remoteList: BeautyRecord[]): SmsLog[] {
+    return remoteList.map((row) => ({
       id: row.id,
       firestoreDocId: row.id,
       recipientPhone: (row['recipientPhone'] as string) || '',
@@ -353,10 +398,8 @@ export class SmsService {
       branchId: (row['branchId'] as string) || undefined,
       customerId: (row['customerId'] as string) || undefined,
       appointmentId: (row['appointmentId'] as string) || undefined,
+      error: (row['error'] as string) || undefined,
     }));
-
-    this.logs.set(updated);
-    this.saveToLocal(STORAGE_KEY_LOGS, updated);
   }
 
   // --- CRUD Operations for Providers ---
@@ -368,26 +411,20 @@ export class SmsService {
       credentials: SmsProvider['credentials'];
     },
   ): Promise<void> {
-    let targetDocId: string | undefined;
-
-    this.providers.update((list) =>
-      list.map((p) => {
-        if (p.id === providerId) {
-          targetDocId = p.firestoreDocId;
-          return {
-            ...p,
-            originator: config.originator || p.originator,
-            credentials: { ...config.credentials },
-          };
-        }
-        return p;
-      }),
-    );
-
+    const current = this.providers().find((p) => p.id === providerId);
+    if (!current) return;
+    // Bilgiler değişince eski doğrulama geçersiz: otomatik SMS yeniden testten sonra açılır.
+    const prov: SmsProvider = {
+      ...current,
+      originator: config.originator,
+      credentials: { ...config.credentials },
+      verifiedAt: undefined,
+      lastTestStatus: 'untested',
+      lastTestMessage: undefined,
+      balance: 0,
+    };
+    this.providers.update((list) => list.map((p) => (p.id === providerId ? prov : p)));
     this.saveToLocal(STORAGE_KEY_PROVIDERS, this.providers());
-
-    const prov = this.providers().find((p) => p.id === providerId);
-    if (!prov) return;
 
     const payload: Record<string, unknown> = {
       providerId: prov.id,
@@ -395,23 +432,21 @@ export class SmsService {
       isActive: prov.isActive,
       isDefault: prov.isDefault,
       originator: prov.originator,
-      balance: prov.balance,
       username: prov.credentials.username ?? null,
       password: prov.credentials.password ?? null,
       apiKey: prov.credentials.apiKey ?? null,
       apiSecret: prov.credentials.apiSecret ?? null,
       accountSid: prov.credentials.accountSid ?? null,
       authToken: prov.credentials.authToken ?? null,
+      credentialsVerifiedAt: null,
+      lastTestStatus: 'untested',
+      lastTestMessage: null,
     };
 
-    if (targetDocId) {
-      await firstValueFrom(
-        this.api.update('sms-providers', targetDocId, { data: payload }),
-      ).catch(() => null);
+    if (prov.firestoreDocId) {
+      await firstValueFrom(this.api.update('sms-providers', prov.firestoreDocId, { data: payload }));
     } else {
-      const res = await firstValueFrom(
-        this.api.create<BeautyRecord>('sms-providers', { data: payload }),
-      ).catch(() => null);
+      const res = await firstValueFrom(this.api.create<BeautyRecord>('sms-providers', { data: payload }));
       if (res?.data?.id) {
         this.providers.update((list) =>
           list.map((p) => (p.id === providerId ? { ...p, firestoreDocId: res.data.id } : p)),
@@ -421,45 +456,50 @@ export class SmsService {
     }
   }
 
-  async testProviderConnection(providerId: SmsProviderId): Promise<boolean> {
-    const prov = this.providers().find((p) => p.id === providerId);
-    if (!prov) return false;
-
-    // Simulate verification ping
-    await new Promise((r) => setTimeout(r, 600));
-
-    const now = new Date().toISOString();
-    const newBalance = prov.balance > 0 ? prov.balance : 1500;
+  /** Kayıtlı bilgilerle sağlayıcıya bakiye sorar; başarılıysa sağlayıcı otomatik SMS için doğrulanır. */
+  async testProviderConnection(providerId: SmsProviderId): Promise<{ ok: boolean; message: string }> {
+    let result: TestResponse;
+    try {
+      const res = await firstValueFrom(
+        this.api.request<TestResponse>('POST', 'beauty/sms/test-provider', { providerId }),
+      );
+      result = res.data;
+    } catch (error) {
+      return { ok: false, message: this.errorText(error, 'Bağlantı test edilemedi.') };
+    }
 
     this.providers.update((list) =>
       list.map((p) =>
         p.id === providerId
           ? {
               ...p,
-              lastTestedAt: now,
-              lastTestStatus: 'success',
-              balance: newBalance,
+              lastTestedAt: result.testedAt,
+              lastTestStatus: result.ok ? 'success' : 'failed',
+              lastTestMessage: result.message ?? undefined,
+              verifiedAt: result.ok ? result.testedAt : undefined,
+              balance: result.ok && typeof result.balance === 'number' ? result.balance : 0,
             }
           : p,
       ),
     );
-
     this.saveToLocal(STORAGE_KEY_PROVIDERS, this.providers());
+    const tested = this.providers().find((p) => p.id === providerId);
+    if (result.ok && tested && !tested.isActive) await this.toggleProviderActive(providerId);
+    // İlk doğrulanan sağlayıcı, başka varsayılan doğrulanmamışsa varsayılan olur.
+    const currentDefault = this.providers().find((p) => p.isDefault);
+    if (result.ok && (!currentDefault || !currentDefault.verifiedAt)) await this.setDefaultProvider(providerId);
+    void this.refreshStatus();
+    return {
+      ok: result.ok,
+      message: result.message || (result.ok ? 'Bağlantı doğrulandı.' : 'Sağlayıcı bilgileri doğrulanamadı.'),
+    };
+  }
 
-    const updated = this.providers().find((p) => p.id === providerId);
-    if (updated?.firestoreDocId) {
-      await firstValueFrom(
-        this.api.update('sms-providers', updated.firestoreDocId, {
-          data: {
-            lastTestedAt: now,
-            lastTestStatus: 'success',
-            balance: newBalance,
-          },
-        }),
-      ).catch(() => null);
-    }
-
-    return true;
+  async refreshStatus(): Promise<void> {
+    const res = await firstValueFrom(
+      this.api.request<SmsGatewayStatus>('GET', 'beauty/sms/status'),
+    ).catch(() => null);
+    if (res?.data) this.gatewayStatus.set(res.data);
   }
 
   async setDefaultProvider(providerId: SmsProviderId): Promise<void> {
@@ -509,84 +549,18 @@ export class SmsService {
     }
   }
 
-  // --- Test & Direct SMS Sending ---
 
-  async sendTestSms(
-    providerId: SmsProviderId,
-    phone: string,
-    message: string,
-  ): Promise<SmsLog> {
-    const provider = this.providers().find((p) => p.id === providerId);
-    if (!provider) throw new Error('SMS Sağlayıcı bulunamadı.');
+  // --- Test & Direct SMS Sending (MainApi üzerinden gerçek gönderim) ---
 
-    await new Promise((r) => setTimeout(r, 600));
-
-    // Decrement balance
-    const updatedBalance = Math.max(0, provider.balance - 1);
-    this.providers.update((list) =>
-      list.map((p) => (p.id === providerId ? { ...p, balance: updatedBalance } : p)),
-    );
-    this.saveToLocal(STORAGE_KEY_PROVIDERS, this.providers());
-
-    // Update provider balance on backend
-    if (provider.firestoreDocId) {
-      void firstValueFrom(
-        this.api.update('sms-providers', provider.firestoreDocId, {
-          data: { balance: updatedBalance },
-        }),
-      ).catch(() => null);
-    }
-
-    // Create log
-    const branchId =
-      this.branchService.activeBranchId() || this.branchService.currentBranch()?.id || undefined;
-    const now = new Date().toISOString();
-
-    const logData: Record<string, unknown> = {
-      recipientPhone: phone,
-      recipientName: 'Test Alıcısı',
-      messageContent: message,
-      providerId: provider.id,
-      providerName: provider.name,
-      senderTitle: provider.originator,
-      status: 'delivered',
-      smsCount: 1,
+  /** Seçilen sağlayıcıdan gerçek test SMS'i; başarısızsa hata mesajıyla reddedilir. */
+  async sendTestSms(providerId: SmsProviderId, phone: string, message: string): Promise<SmsLog> {
+    return this.send({
+      phone,
+      message,
+      name: 'Test Alıcısı',
       templateTitle: 'Bağlantı Test Mesajı',
-      sentAt: now,
-    };
-
-    let docId = `log_${Date.now()}`;
-    try {
-      const res = await firstValueFrom(
-        this.api.create<BeautyRecord>('sms-logs', { data: logData, branchId }),
-      ).catch(() => null);
-      if (res?.data?.id) {
-        docId = res.data.id;
-      }
-    } catch {
-      // Local fallback
-    }
-
-    const newLog: SmsLog = {
-      id: docId,
-      firestoreDocId: docId,
-      recipientPhone: phone,
-      recipientName: 'Test Alıcısı',
-      messageContent: message,
-      providerId: provider.id,
-      providerName: provider.name,
-      senderTitle: provider.originator,
-      sentAt: now,
-      status: 'delivered',
-      smsCount: 1,
-      templateTitle: 'Bağlantı Test Mesajı',
-      branchId,
-    };
-
-    this.logs.update((l) => [newLog, ...l]);
-    this.saveToLocal(STORAGE_KEY_LOGS, this.logs());
-
-    return newLog;
+      providerId,
+    });
   }
 
   async sendDirectSms(options: {
@@ -595,78 +569,58 @@ export class SmsService {
     message: string;
     templateKey?: string;
     customerId?: string;
-    smsCount: number;
+    smsCount?: number;
   }): Promise<SmsLog> {
-    const prov = this.defaultProvider();
-    await new Promise((r) => setTimeout(r, 500));
+    return this.send({
+      phone: options.phone,
+      message: options.message,
+      name: options.name,
+      templateKey: options.templateKey,
+      templateTitle: 'Doğrudan Gönderim',
+      customerId: options.customerId,
+    });
+  }
 
-    const updatedBalance = Math.max(0, prov.balance - options.smsCount);
-    this.providers.update((list) =>
-      list.map((p) => (p.id === prov.id ? { ...p, balance: updatedBalance } : p)),
-    );
-    this.saveToLocal(STORAGE_KEY_PROVIDERS, this.providers());
-
-    if (prov.firestoreDocId) {
-      void firstValueFrom(
-        this.api.update('sms-providers', prov.firestoreDocId, {
-          data: { balance: updatedBalance },
-        }),
-      ).catch(() => null);
-    }
-
+  private async send(body: {
+    phone: string;
+    message: string;
+    name?: string;
+    templateKey?: string;
+    templateTitle?: string;
+    customerId?: string;
+    providerId?: string;
+  }): Promise<SmsLog> {
     const branchId =
       this.branchService.activeBranchId() || this.branchService.currentBranch()?.id || undefined;
-    const now = new Date().toISOString();
-
-    const logData: Record<string, unknown> = {
-      recipientPhone: options.phone.trim(),
-      recipientName: options.name?.trim() || 'Doğrudan Alıcı',
-      messageContent: options.message.trim(),
-      providerId: prov.id,
-      providerName: prov.name,
-      senderTitle: prov.originator,
-      status: 'delivered',
-      smsCount: options.smsCount,
-      templateTitle: 'Doğrudan Gönderim',
-      templateKey: options.templateKey ?? 'dogrudan-gonderim',
-      customerId: options.customerId ?? null,
-      sentAt: now,
-    };
-
-    let docId = `log_${Date.now()}`;
+    let res: SendResponse;
     try {
-      const res = await firstValueFrom(
-        this.api.create<BeautyRecord>('sms-logs', { data: logData, branchId }),
-      ).catch(() => null);
-      if (res?.data?.id) {
-        docId = res.data.id;
-      }
-    } catch {
-      // Local fallback
+      res = (
+        await firstValueFrom(
+          this.api.request<SendResponse>('POST', 'beauty/sms/send', {
+            ...body,
+            phone: body.phone.trim(),
+            message: body.message.trim(),
+            branchId,
+          }),
+        )
+      ).data;
+    } catch (error) {
+      throw new Error(this.errorText(error, 'SMS gönderilemedi.'));
     }
+    const [log] = this.mapLogs([res.log]);
+    if (log) {
+      this.logs.update((list) => [log, ...list]);
+      this.saveToLocal(STORAGE_KEY_LOGS, this.logs());
+    }
+    if (!res.ok) throw new Error(res.error || 'SMS gönderilemedi.');
+    return log;
+  }
 
-    const newLog: SmsLog = {
-      id: docId,
-      firestoreDocId: docId,
-      recipientPhone: options.phone.trim(),
-      recipientName: options.name?.trim() || 'Doğrudan Alıcı',
-      messageContent: options.message.trim(),
-      providerId: prov.id,
-      providerName: prov.name,
-      senderTitle: prov.originator,
-      sentAt: now,
-      status: 'delivered',
-      smsCount: options.smsCount,
-      templateTitle: 'Doğrudan Gönderim',
-      templateKey: options.templateKey,
-      customerId: options.customerId,
-      branchId,
-    };
-
-    this.logs.update((l) => [newLog, ...l]);
-    this.saveToLocal(STORAGE_KEY_LOGS, this.logs());
-
-    return newLog;
+  private errorText(error: unknown, fallback: string): string {
+    const body = (error as { error?: { message?: string | string[] } })?.error;
+    const message = Array.isArray(body?.message) ? body?.message[0] : body?.message;
+    if (message) return message;
+    return error instanceof Error && error.message ? error.message : fallback;
   }
 
   // --- Template Operations ---
@@ -678,6 +632,8 @@ export class SmsService {
       content: string;
       isAutoSend: boolean;
       defaultSenderTitle: string;
+      channel?: 'sms' | 'whatsapp';
+      whatsappTemplate?: string;
     },
   ): Promise<void> {
     let targetDocId: string | undefined;
@@ -692,6 +648,8 @@ export class SmsService {
             content: updates.content.trim() || t.content,
             isAutoSend: updates.isAutoSend,
             defaultSenderTitle: updates.defaultSenderTitle.trim() || 'ODIVONPRO',
+            channel: updates.channel ?? t.channel ?? 'sms',
+            whatsappTemplate: updates.whatsappTemplate?.trim() || undefined,
           };
         }
         return t;
@@ -713,6 +671,8 @@ export class SmsService {
       defaultSenderTitle: tmpl.defaultSenderTitle ?? 'ODIVONPRO',
       category: tmpl.category,
       description: tmpl.description,
+      channel: tmpl.channel ?? 'sms',
+      whatsappTemplate: tmpl.whatsappTemplate ?? null,
     };
 
     if (targetDocId) {

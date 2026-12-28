@@ -33,13 +33,32 @@
         <div>
           <div class="text-[9px] font-extrabold uppercase text-slate-400">Aktif Başlık</div>
           <div class="text-xs font-black text-slate-900 dark:text-white font-mono">
-            {{ defaultProvider().originator }}
+            {{ defaultProvider().originator || '-' }}
             <span class="text-[10px] font-normal text-slate-500">({{ defaultProvider().name }})</span>
           </div>
         </div>
       </div>
     </div>
   </app-page-header>
+
+  <!-- Real sending status -->
+  @if (gatewayStatus(); as gs) {
+    @if (gs.configured) {
+      <div class="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center gap-2" role="status">
+        <span class="material-symbols-outlined icon-size-5">verified</span>
+        <span>
+          SMS gönderimi aktif: {{ gs.providerName }}. Açık olan şablonlarla randevu onayı ve hatırlatmalar otomatik gider.
+        </span>
+      </div>
+    } @else {
+      <div class="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/40 text-amber-800 dark:text-amber-300 text-xs font-bold flex items-center gap-2" role="alert">
+        <span class="material-symbols-outlined icon-size-5">warning</span>
+        <span>
+          SMS gönderilemiyor: {{ gs.problem }} Bir sağlayıcının Ayarlar'ından bilgileri girip "Bağlantıyı Test Et" deyin, sonra "Varsayılan Yap" ile seçin.
+        </span>
+      </div>
+    }
+  }
 
   <!-- KPI Stats Summary Row -->
   <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -52,7 +71,7 @@
         {{ stats().totalSentThisMonth | number }}
       </div>
       <div class="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold mt-1">
-        +%18 seans hatırlatması
+        MainApi gönderim kayıtları
       </div>
     </div>
 
@@ -65,7 +84,7 @@
         %{{ stats().deliveredRate }}
       </div>
       <div class="text-[11px] text-slate-500 mt-1">
-        Operatör teslim raporlu
+        Sağlayıcının kabul ettiği gönderimler
       </div>
     </div>
 
@@ -78,7 +97,7 @@
         {{ stats().totalCreditsRemaining | number }}
       </div>
       <div class="text-[11px] text-slate-500 mt-1">
-        Tüm sağlayıcılar toplamı
+        Doğrulanmış sağlayıcılardan
       </div>
     </div>
 
@@ -91,7 +110,7 @@
         {{ stats().activeProvidersCount }} / {{ providers().length }}
       </div>
       <div class="text-[11px] text-indigo-500 font-bold mt-1">
-        Yedekli yük dengeleme
+        Otomatik SMS varsayılandan gider
       </div>
     </div>
   </div>
@@ -222,11 +241,13 @@
             <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/70 space-y-2 text-xs mb-5">
               <div class="flex items-center justify-between">
                 <span class="text-slate-400 font-semibold">Gönderici Başlığı:</span>
-                <span class="font-mono font-bold text-slate-800 dark:text-slate-200">{{ prov.originator }}</span>
+                <span class="font-mono font-bold text-slate-800 dark:text-slate-200">{{ prov.originator || '-' }}</span>
               </div>
               <div class="flex items-center justify-between">
                 <span class="text-slate-400 font-semibold">Kalan SMS Kredisi:</span>
-                <span class="font-mono font-black text-indigo-600 dark:text-indigo-400">{{ prov.balance | number }} Kredi</span>
+                <span class="font-mono font-black text-indigo-600 dark:text-indigo-400">
+                  {{ prov.verifiedAt && prov.balance ? (prov.balance | number) + ' Kredi' : '-' }}
+                </span>
               </div>
               <div class="flex items-center justify-between">
                 <span class="text-slate-400 font-semibold">Durum:</span>
@@ -239,11 +260,25 @@
                   {{ prov.isActive ? 'Entegrasyon Aktif' : 'Devre Dışı' }}
                 </span>
               </div>
+              <div class="flex items-center justify-between">
+                <span class="text-slate-400 font-semibold">Bağlantı:</span>
+                <span
+                  class="font-bold"
+                  [class.text-emerald-600]="prov.lastTestStatus === 'success'"
+                  [class.text-red-600]="prov.lastTestStatus === 'failed'"
+                  [class.text-slate-500]="prov.lastTestStatus !== 'success' && prov.lastTestStatus !== 'failed'"
+                >
+                  {{ prov.lastTestStatus === 'success' ? 'Doğrulandı' : prov.lastTestStatus === 'failed' ? 'Hatalı' : 'Test edilmedi' }}
+                </span>
+              </div>
               @if (prov.lastTestedAt) {
                 <div class="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-slate-200/60 dark:border-slate-700/40">
                   <span>Son Test:</span>
                   <span>{{ prov.lastTestedAt | date: 'dd.MM.yyyy HH:mm' }}</span>
                 </div>
+              }
+              @if (prov.lastTestStatus === 'failed' && prov.lastTestMessage) {
+                <p class="text-[11px] text-red-600 dark:text-red-400">{{ prov.lastTestMessage }}</p>
               }
             </div>
           </div>
@@ -294,7 +329,7 @@
         <div class="flex items-center gap-3">
           <span class="material-symbols-outlined icon-size-5 text-indigo-500">auto_fix_high</span>
           <p class="text-xs text-slate-700 dark:text-slate-300">
-            Otomatik tetikleyiciler sayesinde randevu oluşturulduğunda veya seans tamamlandığında müşterilerinize SMS bildirimleri otomatik gönderilir.
+            Otomatik gönderim açık olan "Randevu Onay" şablonu randevu kaydedilince, "Randevu Hatırlatması" şablonları randevudan belirtilen saat önce bir kez gider (saatlik kontrol). Diğer şablonlar şimdilik Hızlı SMS'te hazır metin olarak kullanılır.
           </p>
         </div>
       </div>
@@ -449,6 +484,9 @@
                         Şablon: {{ log.templateTitle }}
                       </span>
                     }
+                    @if (log.error) {
+                      <span class="block mt-0.5 text-[10px] text-red-600 dark:text-red-400">{{ log.error }}</span>
+                    }
                   </td>
                   <td class="py-3 px-4 font-mono font-bold text-center">
                     {{ log.smsCount }} SMS
@@ -489,14 +527,18 @@
         <div>
           <h3 class="text-lg font-black text-slate-900 dark:text-white">Doğrudan SMS Gönder</h3>
           <p class="text-xs text-slate-500 dark:text-slate-400">
-            Aktif sağlayıcı ({{ defaultProvider().name }}) üzerinden müşterinize anında başlıklı SMS iletin.
+            Varsayılan sağlayıcı ({{ gatewayStatus()?.providerName || 'seçilmedi' }}) üzerinden müşterinize anında başlıklı SMS iletin.
           </p>
         </div>
       </div>
 
       @if (directFeedback()) {
-        <div class="p-4 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-bold flex items-center gap-2">
-          <span class="material-symbols-outlined icon-size-5">check_circle</span>
+        <div
+          class="p-4 rounded-2xl text-xs font-bold flex items-center gap-2 border"
+          [class]="directOk() ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-600 dark:text-emerald-400' : 'bg-red-500/10 border-red-500/30 text-red-700 dark:text-red-400'"
+          role="status"
+        >
+          <span class="material-symbols-outlined icon-size-5">{{ directOk() ? 'check_circle' : 'error' }}</span>
           <span>{{ directFeedback() }}</span>
         </div>
       }
@@ -636,16 +678,32 @@
         </div>
 
         @if (testConnectionSuccess() === true) {
-          <div class="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-bold flex items-center gap-2">
+          <div class="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-bold flex items-center gap-2" role="status">
             <span class="material-symbols-outlined icon-size-4">check_circle</span>
-            <span>API Bağlantısı Başarılı! Sağlayıcı sunucusuna ulaşıldı ve bakiye doğrulandı.</span>
+            <span>Bağlantı doğrulandı. {{ testConnectionMessage() }}</span>
           </div>
+        } @else if (testConnectionSuccess() === false) {
+          <div class="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-700 dark:text-red-400 text-xs font-bold flex items-center gap-2" role="alert">
+            <span class="material-symbols-outlined icon-size-4">error</span>
+            <span>{{ testConnectionMessage() }}</span>
+          </div>
+        }
+        @if (selectedProvider()?.id === 'odivon_cloud') {
+          <p class="text-xs text-slate-600 dark:text-slate-300">
+            Kendi SMS hesabınız gerekmez; mesajlar Odivon başlığıyla, aylık kotayla gider. "Bağlantıyı Test Et" ile hizmetin açık olduğunu doğrulayın.
+          </p>
+        }
+        @if (selectedProvider()?.id === 'vatansms') {
+          <p class="text-xs text-amber-700 dark:text-amber-300 font-bold">
+            VatanSMS ile gerçek gönderim henüz desteklenmiyor. Netgsm, İleti Merkezi, Mutlucell veya Twilio kullanın.
+          </p>
         }
 
         <div class="space-y-4 text-xs">
+          @if (selectedProvider()?.id !== 'odivon_cloud') {
           <div>
             <label for="modalOriginator" class="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-              Gönderici Başlığı (Originator / Header)
+              {{ selectedProvider()?.id === 'twilio' ? 'Gönderici Numara (+1… biçiminde)' : 'Gönderici Başlığı (Originator / Header)' }}
             </label>
             <input
               id="modalOriginator"
@@ -659,6 +717,7 @@
               Operatör tarafından onaylanmış resmi SMS başlığınız (maksimum 11 karakter).
             </span>
           </div>
+          }
 
           @if (selectedProvider()?.id === 'netgsm' || selectedProvider()?.id === 'mutlucell' || selectedProvider()?.id === 'vatansms') {
             <div class="grid grid-cols-2 gap-3">
@@ -685,16 +744,28 @@
             </div>
           }
 
-          @if (selectedProvider()?.id === 'iletimerkezi' || selectedProvider()?.id === 'netgsm') {
-            <div>
-              <label for="modalApiKey" class="block font-bold text-slate-700 dark:text-slate-300 mb-1">API Anahtarı (API Key / Public Key)</label>
-              <input
-                id="modalApiKey"
-                type="text"
-                [ngModel]="configApiKey()"
-                (ngModelChange)="configApiKey.set($event)"
-                class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-xs text-slate-900 dark:text-white"
-              />
+          @if (selectedProvider()?.id === 'iletimerkezi') {
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label for="modalApiKey" class="block font-bold text-slate-700 dark:text-slate-300 mb-1">API Key</label>
+                <input
+                  id="modalApiKey"
+                  type="text"
+                  [ngModel]="configApiKey()"
+                  (ngModelChange)="configApiKey.set($event)"
+                  class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-xs text-slate-900 dark:text-white"
+                />
+              </div>
+              <div>
+                <label for="modalApiSecret" class="block font-bold text-slate-700 dark:text-slate-300 mb-1">API Hash</label>
+                <input
+                  id="modalApiSecret"
+                  type="password"
+                  [ngModel]="configApiSecret()"
+                  (ngModelChange)="configApiSecret.set($event)"
+                  class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-xs text-slate-900 dark:text-white"
+                />
+              </div>
             </div>
           }
 
@@ -736,7 +807,7 @@
               <span>Test Ediliyor...</span>
             } @else {
               <span class="material-symbols-outlined icon-size-4">network_ping</span>
-              <span>Bağlantıyı Test Et</span>
+              <span>Kaydet ve Test Et</span>
             }
           </button>
 
@@ -782,8 +853,12 @@
         </div>
 
         @if (testSmsFeedback()) {
-          <div class="p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-bold flex items-center gap-2">
-            <span class="material-symbols-outlined icon-size-4">check_circle</span>
+          <div
+            class="p-3.5 rounded-xl text-xs font-bold flex items-center gap-2 border"
+            [class]="testSmsOk() ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-600 dark:text-emerald-400' : 'bg-red-500/10 border-red-500/30 text-red-700 dark:text-red-400'"
+            role="status"
+          >
+            <span class="material-symbols-outlined icon-size-4">{{ testSmsOk() ? 'check_circle' : 'error' }}</span>
             <span>{{ testSmsFeedback() }}</span>
           </div>
         }
@@ -890,6 +965,42 @@
                 }
               </div>
             </div>
+
+            @if (isReminderTemplate()) {
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label for="templateChannelSelect" class="block font-bold text-slate-700 dark:text-slate-300 mb-1">Gönderim Kanalı</label>
+                  <select
+                    id="templateChannelSelect"
+                    [ngModel]="templateChannel()"
+                    (ngModelChange)="templateChannel.set($event)"
+                    class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white"
+                  >
+                    <option value="sms">SMS</option>
+                    <option value="whatsapp">WhatsApp (olmazsa SMS)</option>
+                  </select>
+                </div>
+                @if (templateChannel() === 'whatsapp') {
+                  <div>
+                    <label for="templateWaInput" class="block font-bold text-slate-700 dark:text-slate-300 mb-1">Meta Şablon Adı</label>
+                    <input
+                      id="templateWaInput"
+                      type="text"
+                      [ngModel]="templateWhatsapp()"
+                      (ngModelChange)="templateWhatsapp.set($event)"
+                      placeholder="randevu_hatirlatma"
+                      class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+                }
+              </div>
+              @if (templateChannel() === 'whatsapp') {
+                <p class="text-[11px] text-slate-500 dark:text-slate-400">
+                  WhatsApp için şubenin numarası AI Asistan sayfasında bağlı olmalı ve Meta'da onaylı, 4 değişkenli bir şablon bulunmalı:
+                  1 müşteri adı, 2 şube adı, 3 tarih, 4 saat. WhatsApp gönderilemezse aşağıdaki metin SMS olarak gider.
+                </p>
+              }
+            }
 
             <div>
               <div class="flex items-center justify-between mb-1">

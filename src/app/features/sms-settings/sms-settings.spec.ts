@@ -74,11 +74,13 @@ describe('SmsSettings Component', () => {
     expect(providerNames).toContain('Twilio Global');
   });
 
-  it('identifies the active default provider correctly', () => {
-    const def = component['defaultProvider']();
-    expect(def).toBeDefined();
-    expect(def.isDefault).toBe(true);
-    expect(def.originator).toBeTruthy();
+  it('starts without fake credentials, balances or a default', () => {
+    for (const p of component['providers']()) {
+      expect(p.balance).toBe(0);
+      expect(p.isDefault).toBe(false);
+      expect(p.credentials.password).toBeUndefined();
+    }
+    expect(component['logs']().length).toBe(0);
   });
 
   it('allows changing the default provider', () => {
@@ -87,35 +89,49 @@ describe('SmsSettings Component', () => {
     expect(component['defaultProvider']().isDefault).toBe(true);
   });
 
-  it('simulates testing provider connection successfully', async () => {
+  it('saves, then tests the connection through MainApi and makes it the default', async () => {
+    apiMock['request'].mockImplementation((method: string, path: string) =>
+      path === 'beauty/sms/test-provider'
+        ? of({ success: true, data: { ok: true, balance: 1200, message: 'Mevcut bakiye', testedAt: '2026-12-28T10:00:00Z' } })
+        : of({ success: true, data: { configured: true, providerId: 'netgsm', providerName: 'Netgsm', problem: null } }),
+    );
     const netgsm = component['providers']().find((p) => p.id === 'netgsm')!;
-    component['selectedProvider'].set(netgsm);
+    component['openConfigModal'](netgsm);
+    component['configUsername'].set('8501234567');
+    component['configPassword'].set('gizli');
+    component['configOriginator'].set('SALONUM');
 
     await component['testProviderConnection']();
 
+    expect(apiMock['request']).toHaveBeenCalledWith('POST', 'beauty/sms/test-provider', { providerId: 'netgsm' });
     expect(component['testConnectionSuccess']()).toBe(true);
     const updated = component['providers']().find((p) => p.id === 'netgsm')!;
     expect(updated.lastTestStatus).toBe('success');
-    expect(updated.lastTestedAt).toBeTruthy();
+    expect(updated.balance).toBe(1200);
+    expect(updated.isDefault).toBe(true);
+    expect(updated.credentials.username).toBe('8501234567');
   });
 
-  it('sends test SMS and registers log with decreased balance', async () => {
+  it('shows the provider error when a test SMS is refused', async () => {
+    apiMock['request'].mockReturnValue(
+      of({
+        success: true,
+        data: {
+          ok: false,
+          error: 'Netgsm 30: geçersiz kullanıcı',
+          log: { id: 'log1', recipientPhone: '+905329990011', status: 'failed', messageContent: 'x', sentAt: '2026-12-28T10:00:00Z' },
+        },
+      }),
+    );
     const netgsm = component['providers']().find((p) => p.id === 'netgsm')!;
-    const initialBalance = netgsm.balance;
-    const initialLogCount = component['logs']().length;
-
     component['testSmsProvider'].set(netgsm);
     component['testSmsPhone'].set('+90 532 999 00 11');
-    component['testSmsMessage'].set('Test doğrulama mesajı');
 
     await component['sendTestSms']();
 
-    expect(component['testSmsFeedback']()).toContain('başarıyla iletildi');
-    expect(component['logs']().length).toBe(initialLogCount + 1);
-    expect(component['logs']()[0]?.recipientPhone).toBe('+90 532 999 00 11');
-
-    const updatedNetgsm = component['providers']().find((p) => p.id === 'netgsm')!;
-    expect(updatedNetgsm.balance).toBe(initialBalance - 1);
+    expect(component['testSmsOk']()).toBe(false);
+    expect(component['testSmsFeedback']()).toContain('Netgsm 30');
+    expect(component['logs']()[0]?.status).toBe('failed');
   });
 
   it('edits SMS template and appends dynamic placeholders', async () => {
@@ -130,26 +146,39 @@ describe('SmsSettings Component', () => {
     expect(component['templateModalOpen']()).toBe(false);
   });
 
-  it('filters delivery logs based on query and status', () => {
-    component['logSearchQuery'].set('Selin');
-    const filtered = component['filteredLogs']();
-    expect(filtered.every((l) => l.recipientName.includes('Selin'))).toBe(true);
-
-    component['logSearchQuery'].set('');
-    component['logStatusFilter'].set('delivered');
-    expect(component['filteredLogs']().every((l) => l.status === 'delivered')).toBe(true);
-  });
-
-  it('sends direct SMS and updates delivery statistics', async () => {
-    const initialSent = component['stats']().totalSentThisMonth;
+  it('sends direct SMS through MainApi and records the log', async () => {
+    apiMock['request'].mockReturnValue(
+      of({
+        success: true,
+        data: {
+          ok: true,
+          error: null,
+          log: {
+            id: 'log2',
+            recipientPhone: '+905331112233',
+            recipientName: 'Hande Erçel',
+            status: 'delivered',
+            messageContent: 'Randevunuz onaylandı.',
+            sentAt: new Date().toISOString(),
+          },
+        },
+      }),
+    );
     component['directPhone'].set('+90 533 111 22 33');
     component['directName'].set('Hande Erçel');
-    component['directMessage'].set('Randevunuz yarın saat 15:00 için onaylanmıştır.');
+    component['directMessage'].set('Randevunuz onaylandı.');
 
     await component['sendDirectSms']();
 
-    expect(component['directFeedback']()).toContain('başarıyla iletildi');
-    expect(component['stats']().totalSentThisMonth).toBe(initialSent + 1);
+    expect(apiMock['request']).toHaveBeenCalledWith(
+      'POST',
+      'beauty/sms/send',
+      expect.objectContaining({ phone: '+90 533 111 22 33', branchId: 'branch_center_1' }),
+    );
+    expect(component['directOk']()).toBe(true);
+    expect(component['stats']().totalSentThisMonth).toBe(1);
+    component['logStatusFilter'].set('delivered');
+    expect(component['filteredLogs']().length).toBe(1);
   });
 
   it('selects customer from list and populates direct recipient information', () => {

@@ -28,6 +28,8 @@ export class SmsSettings implements OnInit {
     'hizmet_adi',
     'uzman_adi',
     'sube_adi',
+    'sube_telefon',
+    'salon_adi',
     'odeme_linki',
     'kalan_seans',
   ] as const;
@@ -50,6 +52,7 @@ export class SmsSettings implements OnInit {
   protected readonly logs = this.smsService.logs;
   protected readonly stats = this.smsService.stats;
   protected readonly defaultProvider = this.smsService.defaultProvider;
+  protected readonly gatewayStatus = this.smsService.gatewayStatus;
 
   // Registered customers for Direct SMS selector
   protected readonly registeredCustomers = computed(() => {
@@ -72,6 +75,7 @@ export class SmsSettings implements OnInit {
   protected readonly configAuthToken = signal('');
   protected readonly testingConnection = signal(false);
   protected readonly testConnectionSuccess = signal<boolean | null>(null);
+  protected readonly testConnectionMessage = signal('');
 
   // Test SMS Modal
   protected readonly testSmsModalOpen = signal(false);
@@ -80,6 +84,7 @@ export class SmsSettings implements OnInit {
   protected readonly testSmsMessage = signal('Bu bir OdivonPro Güzellik Merkezi test SMS mesajıdır.');
   protected readonly sendingTestSms = signal(false);
   protected readonly testSmsFeedback = signal<string | null>(null);
+  protected readonly testSmsOk = signal(true);
 
   // Template Editor Modal
   protected readonly templateModalOpen = signal(false);
@@ -89,6 +94,11 @@ export class SmsSettings implements OnInit {
   protected readonly templateAutoSend = signal(true);
   protected readonly templateTriggerEvent = signal('');
   protected readonly templateSenderTitle = signal('ODIVONPRO');
+  protected readonly templateChannel = signal<'sms' | 'whatsapp'>('sms');
+  protected readonly templateWhatsapp = signal('');
+  protected readonly isReminderTemplate = computed(
+    () => this.selectedTemplate()?.key.startsWith('appointment_reminder') ?? false,
+  );
 
   // Direct Sender Form
   protected readonly directCustomerId = signal('');
@@ -98,6 +108,7 @@ export class SmsSettings implements OnInit {
   protected readonly directSelectedTemplateId = signal('');
   protected readonly directSending = signal(false);
   protected readonly directFeedback = signal<string | null>(null);
+  protected readonly directOk = signal(true);
 
   ngOnInit(): void {
     void this.entityLookup.ensure('customers');
@@ -175,18 +186,37 @@ export class SmsSettings implements OnInit {
     this.testingConnection.set(true);
     this.testConnectionSuccess.set(null);
 
-    const success = await this.smsService.testProviderConnection(provider.id);
-
-    this.testingConnection.set(false);
-    this.testConnectionSuccess.set(success);
+    try {
+      // Test, kayıtlı bilgilerle yapılır: önce formdaki bilgileri kaydet.
+      await this.persistProviderConfig(provider);
+      const result = await this.smsService.testProviderConnection(provider.id);
+      this.testConnectionSuccess.set(result.ok);
+      this.testConnectionMessage.set(result.message);
+    } catch (error) {
+      this.testConnectionSuccess.set(false);
+      this.testConnectionMessage.set(error instanceof Error ? error.message : 'Bağlantı test edilemedi.');
+    } finally {
+      this.testingConnection.set(false);
+    }
   }
 
   protected async saveProviderConfig(): Promise<void> {
     const provider = this.selectedProvider();
     if (!provider) return;
 
-    await this.smsService.saveProviderConfig(provider.id, {
-      originator: this.configOriginator().trim() || provider.originator,
+    try {
+      await this.persistProviderConfig(provider);
+    } catch (error) {
+      this.testConnectionSuccess.set(false);
+      this.testConnectionMessage.set(error instanceof Error ? error.message : 'Ayarlar kaydedilemedi.');
+      return;
+    }
+    this.closeConfigModal();
+  }
+
+  private persistProviderConfig(provider: SmsProvider): Promise<void> {
+    return this.smsService.saveProviderConfig(provider.id, {
+      originator: this.configOriginator().trim(),
       credentials: {
         username: this.configUsername().trim() || undefined,
         password: this.configPassword().trim() || undefined,
@@ -196,8 +226,6 @@ export class SmsSettings implements OnInit {
         authToken: this.configAuthToken().trim() || undefined,
       },
     });
-
-    this.closeConfigModal();
   }
 
   protected setDefaultProvider(providerId: SmsProviderId): void {
@@ -234,11 +262,13 @@ export class SmsSettings implements OnInit {
         this.testSmsPhone(),
         this.testSmsMessage(),
       );
+      this.testSmsOk.set(true);
       this.testSmsFeedback.set(
-        `${this.testSmsPhone()} numarasına test SMS’i başarıyla iletildi.`,
+        `${this.testSmsPhone()} numarasına test SMS’i sağlayıcıya iletildi.`,
       );
-    } catch {
-      this.testSmsFeedback.set('SMS iletilirken bir hata oluştu.');
+    } catch (error) {
+      this.testSmsOk.set(false);
+      this.testSmsFeedback.set(error instanceof Error ? error.message : 'SMS iletilirken bir hata oluştu.');
     } finally {
       this.sendingTestSms.set(false);
     }
@@ -253,6 +283,8 @@ export class SmsSettings implements OnInit {
     this.templateAutoSend.set(tmpl.isAutoSend);
     this.templateTriggerEvent.set(tmpl.triggerEvent);
     this.templateSenderTitle.set(tmpl.defaultSenderTitle ?? 'ODIVONPRO');
+    this.templateChannel.set(tmpl.channel ?? 'sms');
+    this.templateWhatsapp.set(tmpl.whatsappTemplate ?? '');
     this.templateModalOpen.set(true);
   }
 
@@ -274,6 +306,8 @@ export class SmsSettings implements OnInit {
       content: this.templateContent().trim() || tmpl.content,
       isAutoSend: this.templateAutoSend(),
       defaultSenderTitle: this.templateSenderTitle().trim() || 'ODIVONPRO',
+      channel: this.templateChannel(),
+      whatsappTemplate: this.templateWhatsapp().trim() || undefined,
     });
 
     this.closeTemplateModal();
@@ -348,8 +382,9 @@ export class SmsSettings implements OnInit {
         smsCount,
       });
 
+      this.directOk.set(true);
       this.directFeedback.set(
-        `${phone} numarasına ${smsCount} adet SMS başarıyla iletildi.`,
+        `${phone} numarasına ${smsCount} adet SMS sağlayıcıya iletildi.`,
       );
 
       // Reset form
@@ -357,8 +392,9 @@ export class SmsSettings implements OnInit {
       this.directName.set('');
       this.directCustomerId.set('');
       this.directMessage.set('');
-    } catch {
-      this.directFeedback.set('SMS gönderimi sırasında bir hata oluştu.');
+    } catch (error) {
+      this.directOk.set(false);
+      this.directFeedback.set(error instanceof Error ? error.message : 'SMS gönderimi sırasında bir hata oluştu.');
     } finally {
       this.directSending.set(false);
     }

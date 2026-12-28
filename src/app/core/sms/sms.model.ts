@@ -21,6 +21,10 @@ export interface SmsProvider {
   balance: number; // Remaining SMS credits
   lastTestedAt?: string;
   lastTestStatus?: 'success' | 'failed' | 'untested';
+  /** Sağlayıcının son test cevabı (bakiye ya da hata). */
+  lastTestMessage?: string;
+  /** Bağlantı testi başarılıysa dolu; otomatik SMS yalnızca doğrulanmış sağlayıcıyla gider. */
+  verifiedAt?: string;
   credentials: {
     username?: string;
     password?: string;
@@ -45,6 +49,17 @@ export interface SmsTemplate {
   triggerEvent: string;
   timingHours?: number;
   defaultSenderTitle?: string;
+  /** Hatırlatmalar için: WhatsApp seçilirse onaylı Meta şablonu denenir, olmazsa SMS gider. */
+  channel?: 'sms' | 'whatsapp';
+  whatsappTemplate?: string;
+}
+
+/** GET beauty/sms/status */
+export interface SmsGatewayStatus {
+  configured: boolean;
+  providerId: string | null;
+  providerName: string | null;
+  problem: string | null;
 }
 
 export interface SmsLog {
@@ -64,6 +79,7 @@ export interface SmsLog {
   branchId?: string;
   customerId?: string;
   appointmentId?: string;
+  error?: string;
 }
 
 export interface SmsStats {

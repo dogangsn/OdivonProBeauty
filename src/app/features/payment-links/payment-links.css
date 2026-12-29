@@ -609,3 +609,47 @@ html.dark .qr-code-box {
 html.dark .qr-amount-pill {
   color: #94a3b8;
 }
+
+/* Online payment setup (iyzico) and deposit policy */
+.setup-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  padding: 0.875rem 1rem;
+  border-radius: 0.875rem;
+  border: 1px solid #fcd34d;
+  background: #fffbeb;
+  color: #78350f;
+}
+.setup-banner.sandbox {
+  border-color: #c7d2fe;
+  background: #eef2ff;
+  color: #312e81;
+}
+.setup-banner > div { flex: 1; }
+.setup-banner p { margin: 0.125rem 0 0; font-size: 0.8125rem; }
+.policy-strip {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.625rem 0.875rem;
+  border-radius: 0.75rem;
+  background: #ecfdf5;
+  color: #065f46;
+  font-size: 0.8125rem;
+}
+.settings-title {
+  margin: 0.75rem 0 0.25rem;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: #1e293b;
+}
+.settings-hint { margin: 0; font-size: 0.75rem; color: #475569; }
+.settings-actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
+.check-label { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.875rem; color: #1e293b; }
+.checkbox-group { justify-content: flex-end; }
+:host-context(.dark) .setup-banner { background: #422006; color: #fde68a; border-color: #92400e; }
+:host-context(.dark) .setup-banner.sandbox { background: #1e1b4b; color: #c7d2fe; border-color: #3730a3; }
+:host-context(.dark) .policy-strip { background: #022c22; color: #a7f3d0; }
+:host-context(.dark) .settings-title, :host-context(.dark) .check-label { color: #e2e8f0; }
+:host-context(.dark) .settings-hint { color: #94a3b8; }

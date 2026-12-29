@@ -23,6 +23,8 @@ export interface PublicBookingInfo {
   workDayEnd: string;
   timeZone: string;
   maxDaysAhead: number;
+  /** Online deposit (kapora): when enabled the slot is held until it is paid on /pay/<code>. */
+  deposit?: { enabled: boolean; holdMinutes: number; termsText: string; note: string };
 }
 
 export interface PublicBookingService {
@@ -32,6 +34,7 @@ export interface PublicBookingService {
   durationMin: number;
   price: number | null;
   categoryId: string;
+  depositAmount?: number | null;
 }
 
 export interface PublicBookingStaff {
@@ -79,6 +82,19 @@ export interface PublicBookingAppointment {
   timeZone: string;
   status: string;
   canCancel: boolean;
+  deposit?: PublicBookingDeposit | null;
+}
+
+export interface PublicBookingDeposit {
+  amount: number;
+  /** awaiting | paid | expired | refund_due | refunded | forfeited | partially_forfeited | applied */
+  status: string;
+  dueAt: string | null;
+  /** `/pay/<code>` while the deposit is still awaited. */
+  payPath: string | null;
+  cancellationFeeAmount: number | null;
+  refundAmount: number | null;
+  termsText: string;
 }
 
 /** Shareable online booking link ("randevu linki"): salon settings + the public booking API. */

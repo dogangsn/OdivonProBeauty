@@ -524,6 +524,8 @@ export class Calendar {
         {
           confirmed: '#4f46e5',
           pending: '#d97706',
+          awaiting_deposit: '#f59e0b',
+          deposit_expired: '#94a3b8',
           'checked-in': '#0891b2',
           completed: '#059669',
           cancelled: '#e11d48',

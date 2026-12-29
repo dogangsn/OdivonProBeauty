@@ -34,8 +34,11 @@ export interface PaymentLink {
   cardLast4?: string;
   cardBrand?: string;
   branchId: string;
-  branchName: string;
+  branchName?: string;
   shortUrl: string;
+  createdAt?: string;
+  lastSentAt?: string;
+  mode?: 'sandbox' | 'live';
 }
 
 export interface PaymentLinkStats {
@@ -61,7 +64,7 @@ export function generatePaymentLinkShortUrl(code: string): string {
 export function buildWhatsAppShareUrl(customerPhone: string, customerName: string, title: string, amount: number, shortUrl: string): string {
   const cleanPhone = customerPhone.replace(/\D/g, '');
   const message = encodeURIComponent(
-    `Sayın ${customerName},\nOdivonPro Güzellik Merkezi bünyesindeki "${title}" işleminiz için ${amount.toLocaleString('tr-TR')} ₺ tutarındaki güvenli ödeme bağlantınız:\n\n${window.location.origin}${shortUrl}\n\nİyi günler dileriz.`
+    `Sayın ${customerName},\n"${title}" işleminiz için ${amount.toLocaleString('tr-TR')} ₺ tutarındaki güvenli ödeme bağlantınız:\n\n${window.location.origin}${shortUrl}\n\nİyi günler dileriz.`
   );
   return `https://wa.me/${cleanPhone}?text=${message}`;
 }

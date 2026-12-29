@@ -53,8 +53,31 @@
           }}</span>
         </div>
         <h1 class="text-2xl font-extrabold text-slate-900">
-          {{ appt.status === 'cancelled' ? 'Randevunuz iptal edildi' : 'Randevu talebiniz alındı' }}
+          @switch (appt.status) {
+            @case ('cancelled') { Randevunuz iptal edildi }
+            @case ('awaiting_deposit') { Son adım: kaporayı ödeyin }
+            @case ('deposit_expired') { Kapora süresi doldu }
+            @case ('confirmed') { Randevunuz kesinleşti }
+            @default { Randevu talebiniz alındı }
+          }
         </h1>
+        @if (appt.status === 'awaiting_deposit' && appt.deposit; as dep) {
+          <p class="text-slate-600">
+            Saatiniz sizin için ayrıldı. Randevunuzun kesinleşmesi için
+            <strong>{{ price(dep.amount) }}</strong> kaporayı
+            @if (dep.dueAt) { saat <strong>{{ dueTime(dep.dueAt) }}</strong>'e kadar }
+            kartla ödeyin; ödenmezse saat tekrar boşa çıkar.
+          </p>
+          @if (dep.payPath) {
+            <a class="odv-btn-primary justify-center" [href]="dep.payPath">
+              <span class="material-symbols-outlined" aria-hidden="true">credit_card</span>
+              Kaporayı öde ({{ price(dep.amount) }})
+            </a>
+          }
+        }
+        @if (appt.status === 'deposit_expired') {
+          <p class="text-slate-600">Kapora süresinde ödenmediği için saat serbest bırakıldı. Yeni bir randevu alabilirsiniz.</p>
+        }
         @if (appt.status === 'pending') {
           <p class="text-slate-600">
             Salon randevunuzu onayladığında sizinle iletişime geçecek. Bu sayfayı kaydederek randevunuzu
@@ -68,7 +91,19 @@
           <div><dt>Tarih ve saat</dt><dd>{{ when(appt) }}</dd></div>
           <div><dt>Salon</dt><dd>{{ appt.businessName }} · {{ appt.branchName }}</dd></div>
           <div><dt>Ad soyad</dt><dd>{{ appt.customerName }}</dd></div>
+          @if (appt.deposit; as dep) {
+            <div><dt>Kapora</dt><dd>{{ price(dep.amount) }} · {{ depositLabel(dep.status) }}</dd></div>
+            @if (dep.cancellationFeeAmount) {
+              <div><dt>İptal ücreti</dt><dd>{{ price(dep.cancellationFeeAmount) }}</dd></div>
+            }
+            @if (dep.refundAmount && (dep.status === 'refund_due' || dep.status === 'partially_forfeited')) {
+              <div><dt>İade edilecek</dt><dd>{{ price(dep.refundAmount) }}</dd></div>
+            }
+          }
         </dl>
+        @if (appt.deposit?.termsText && appt.status !== 'cancelled') {
+          <p class="text-xs text-slate-500">{{ appt.deposit?.termsText }}</p>
+        }
         <div class="flex flex-wrap justify-center gap-2">
           @if (appt.canCancel) {
             <button
@@ -138,6 +173,9 @@
                       {{ service.durationMin }} dk
                       @if (service.price !== null) {
                         · {{ price(service.price) }}
+                      }
+                      @if (service.depositAmount) {
+                        · Kapora {{ price(service.depositAmount) }}
                       }
                     </span>
                   </button>
@@ -304,7 +342,7 @@
                   <p class="error-text sm:col-span-2" role="alert">{{ formError() }}</p>
                 }
                 <button type="submit" class="odv-btn-primary sm:col-span-2 justify-center" [disabled]="!canSubmit()">
-                  {{ submitting() ? 'Randevu oluşturuluyor…' : 'Randevuyu onayla' }}
+                  {{ submitting() ? 'Randevu oluşturuluyor…' : selectedService()?.depositAmount ? 'Devam et ve kaporayı öde' : 'Randevuyu onayla' }}
                 </button>
               </form>
             </section>
@@ -326,11 +364,22 @@
               @if (service.price !== null) {
                 <div><dt>Ücret</dt><dd>{{ price(service.price) }}</dd></div>
               }
+              @if (service.depositAmount) {
+                <div><dt>Online kapora</dt><dd>{{ price(service.depositAmount) }}</dd></div>
+              }
             }
           </dl>
-          <p class="text-xs text-slate-500">
-            Ödeme salonda yapılır. Randevunuz salon onayından sonra kesinleşir.
-          </p>
+          @if (selectedService()?.depositAmount) {
+            <p class="text-xs text-slate-500">
+              Randevunuz kapora kartla ödenince kesinleşir; kalan tutar salonda ödenir.
+              @if (info.hasValue() && info.value().deposit?.termsText) { {{ info.value().deposit?.termsText }} }
+              @if (info.hasValue() && info.value().deposit?.note) { {{ info.value().deposit?.note }} }
+            </p>
+          } @else {
+            <p class="text-xs text-slate-500">
+              Ödeme salonda yapılır. Randevunuz salon onayından sonra kesinleşir.
+            </p>
+          }
         </aside>
       </div>
     }

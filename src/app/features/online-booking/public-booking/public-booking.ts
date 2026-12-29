@@ -212,7 +212,12 @@ export class PublicBooking {
     const ref = this.appointmentRef();
     const token = current?.token ?? ref?.token;
     if (!current || !token) return;
-    if (!window.confirm('Randevunuzu iptal etmek istediğinize emin misiniz?')) return;
+    const deposit = current.deposit;
+    const question =
+      deposit?.status === 'paid'
+        ? `Randevunuzu iptal etmek istediğinize emin misiniz?\n\n${deposit.termsText}`
+        : 'Randevunuzu iptal etmek istediğinize emin misiniz?';
+    if (!window.confirm(question)) return;
     this.cancelling.set(true);
     try {
       this.booked.set({ ...(await this.api.cancel(this.slug(), current.id, token)), token });
@@ -251,6 +256,8 @@ export class PublicBooking {
     return (
       {
         pending: 'Salon onayı bekleniyor',
+        awaiting_deposit: 'Kapora bekleniyor',
+        deposit_expired: 'Kapora süresi doldu',
         confirmed: 'Onaylandı',
         cancelled: 'İptal edildi',
         completed: 'Tamamlandı',
@@ -260,6 +267,27 @@ export class PublicBooking {
         rescheduled: 'Yeniden planlanacak',
       } as Record<string, string>
     )[status] ?? status;
+  }
+  protected depositLabel(status: string): string {
+    return (
+      {
+        awaiting: 'Ödeme bekleniyor',
+        paid: 'Ödendi',
+        expired: 'Ödenmedi',
+        refund_due: 'İade edilecek',
+        refunded: 'İade edildi',
+        forfeited: 'İptal ücreti olarak kesildi',
+        partially_forfeited: 'Bir kısmı iptal ücreti olarak kesildi',
+        applied: 'Hizmet ücretinden düşüldü',
+      } as Record<string, string>
+    )[status] ?? status;
+  }
+  protected dueTime(value: string | null): string {
+    if (!value) return '';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime())
+      ? ''
+      : new Intl.DateTimeFormat('tr-TR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul' }).format(date);
   }
   protected mapsUrl(address: string, city: string): string {
     return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${address} ${city}`.trim())}`;

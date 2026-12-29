@@ -7,12 +7,46 @@
     description="Randevu kaporaları, seans taksitleri ve temassız tahsilatlar için müşterilerinize 3D Secure güvenceli ödeme linkleri üretin; WhatsApp ve SMS ile anında iletin."
   >
     <div actions class="flex items-center gap-2">
+      <button type="button" class="btn btn-secondary" (click)="openSettings()">
+        <span class="material-symbols-outlined icon-size-4" aria-hidden="true">settings</span>
+        <span>Online ödeme ayarları</span>
+      </button>
       <button type="button" class="odv-btn-primary" (click)="openCreateModal()">
         <span class="material-symbols-outlined icon-size-4">add_link</span>
         <span>Yeni Ödeme Linki Oluştur</span>
       </button>
     </div>
   </app-page-header>
+
+  @if (!loading() && !cardReady()) {
+    <section class="setup-banner" role="status">
+      <span class="material-symbols-outlined" aria-hidden="true">account_balance</span>
+      <div>
+        <strong>Kartla ödeme almak için iyzico hesabınızı bağlayın.</strong>
+        <p>Kapora ve ödeme bağlantılarındaki para doğrudan sizin iyzico üye işyeri hesabınıza geçer. Anahtarlarınızı iyzico panelinde Ayarlar → Firma Ayarları bölümünde bulabilirsiniz.</p>
+      </div>
+      <button type="button" class="odv-btn-primary" (click)="openSettings()">Bağla</button>
+    </section>
+  } @else if (!loading() && keys()?.mode === 'sandbox') {
+    <section class="setup-banner sandbox" role="status">
+      <span class="material-symbols-outlined" aria-hidden="true">science</span>
+      <div>
+        <strong>iyzico test (sandbox) modundasınız.</strong>
+        <p>Ödemeler iyzico test kartlarıyla denenir, gerçek para çekilmez. Canlıya geçmek için ayarlardan "Canlı" modu seçin.</p>
+      </div>
+    </section>
+  }
+  @if (policy().enabled) {
+    <section class="policy-strip" aria-label="Kapora kuralı">
+      <span class="material-symbols-outlined" aria-hidden="true">shield_lock</span>
+      <span>
+        Online randevularda kapora açık:
+        @if (policy().mode === 'fixed') { <strong>{{ policy().fixedAmount | currency:'TRY':'symbol':'1.0-0':'tr' }}</strong> }
+        @else { <strong>hizmet fiyatının %{{ policy().percent }}'i</strong> },
+        ödeme için {{ policy().holdMinutes }} dk. {{ termsText() }}
+      </span>
+    </section>
+  }
 
   <!-- KPI Overview Grid -->
   <section class="kpi-grid">
@@ -25,7 +59,7 @@
         <div class="kpi-value-row">
           <span class="kpi-number">{{ stats().totalPaidAmount | currency:'TRY':'symbol':'1.0-0':'tr' }}</span>
         </div>
-        <span class="kpi-caption">3D Secure ve Apple Pay ile tamamlanan</span>
+        <span class="kpi-caption">iyzico 3D Secure ile tamamlanan</span>
       </div>
     </div>
 
@@ -48,11 +82,11 @@
         <span class="material-symbols-outlined">event_available</span>
       </div>
       <div class="kpi-content">
-        <span class="kpi-label">No-Show Koruması</span>
+        <span class="kpi-label">Ödenen Kapora</span>
         <div class="kpi-value-row">
-          <span class="kpi-number">%{{ stats().noShowPreventionPercent }}</span>
+          <span class="kpi-number">{{ paidDepositCount() }}</span>
         </div>
-        <span class="kpi-caption">Kapora ile randevuya gelmeme engeli</span>
+        <span class="kpi-caption">Kaporası ödenmiş randevu</span>
       </div>
     </div>
 
@@ -61,11 +95,11 @@
         <span class="material-symbols-outlined">bolt</span>
       </div>
       <div class="kpi-content">
-        <span class="kpi-label">Ortalama Ödeme Hızı</span>
+        <span class="kpi-label">Ödenme Oranı</span>
         <div class="kpi-value-row">
-          <span class="kpi-number">{{ stats().averageCheckoutSeconds }} Sn</span>
+          <span class="kpi-number">%{{ stats().conversionRatePercent }}</span>
         </div>
-        <span class="kpi-caption">Link tıklanmasından 3D onaya kadar</span>
+        <span class="kpi-caption">Sonuçlanan bağlantılarda ödenen</span>
       </div>
     </div>
   </section>
@@ -76,7 +110,8 @@
       <span class="material-symbols-outlined">search</span>
       <input
         type="text"
-        placeholder="Müşteri adı, link kodu (Örn: LNK-8921) veya telefon ara..."
+        placeholder="Müşteri adı, bağlantı kodu veya telefon ara..."
+        aria-label="Ödeme bağlantılarında ara"
         [ngModel]="searchQuery()"
         (ngModelChange)="searchQuery.set($event)"
       />
@@ -147,7 +182,9 @@
             <td>
               <div class="code-col">
                 <span class="code-badge">{{ link.linkCode }}</span>
-                <span class="text-xs text-slate-400 font-mono">{{ link.branchName }}</span>
+                @if (link.appointmentId) {
+                  <span class="text-xs text-slate-400">Online randevu</span>
+                }
               </div>
             </td>
             <td>
@@ -195,65 +232,33 @@
 
                 @if (link.status === 'paid') {
                   <span class="text-xs text-emerald-600 font-medium">
-                    {{ link.paidAt | date:'dd.MM HH:mm' }} • {{ link.cardBrand || 'Kart' }} *{{ link.cardLast4 || '••' }}
+                    {{ link.paidAt | date:'dd.MM HH:mm' }} • {{ link.mode === 'live' ? 'Kart' : 'Test ödemesi' }}
                   </span>
                 } @else if (link.status === 'viewed') {
                   <span class="text-xs text-indigo-600 font-medium animate-pulse">
-                    Son görüntüleme: {{ link.viewedAt | date:'dd.MM HH:mm' }}
+                    Açıldı: {{ link.viewedAt | date:'dd.MM HH:mm' }}
                   </span>
                 }
               </div>
             </td>
             <td>
               <div class="action-buttons">
-                <!-- WhatsApp Share -->
-                <button
-                  type="button"
-                  class="btn-icon emerald"
-                  title="WhatsApp ile Müşteriye Gönder"
-                  (click)="sendViaWhatsApp(link)"
-                >
-                  <span class="material-symbols-outlined text-base">chat</span>
-                </button>
-
-                <!-- SMS Send -->
-                <button
-                  type="button"
-                  class="btn-icon indigo"
-                  title="SMS ile İlet"
-                  (click)="sendViaSms(link)"
-                >
-                  <span class="material-symbols-outlined text-base">sms</span>
-                </button>
-
-                <!-- QR Code Modal -->
-                <button
-                  type="button"
-                  class="btn-icon"
-                  title="Bankoda QR Kod Göster"
-                  (click)="openQrModal(link)"
-                >
-                  <span class="material-symbols-outlined text-base">qr_code_scanner</span>
-                </button>
-
-                <!-- Copy Link -->
-                <button
-                  type="button"
-                  class="btn-icon"
-                  title="Bağlantıyı Kopyala"
-                  (click)="copyLink(link)"
-                >
-                  <span class="material-symbols-outlined text-base">content_copy</span>
-                </button>
-
-                <!-- Open Public Checkout Screen -->
-                <button
-                  type="button"
-                  class="btn-action primary"
-                  title="Müşteri Gözünden Ödeme Sayfasını Aç"
-                  (click)="openCustomerCheckoutView(link)"
-                >
-                  <span class="material-symbols-outlined text-xs">launch</span>
+                @if (isOpen(link)) {
+                  <button type="button" class="btn-icon emerald" title="WhatsApp ile gönder" aria-label="WhatsApp ile gönder" (click)="sendViaWhatsApp(link)">
+                    <span class="material-symbols-outlined text-base" aria-hidden="true">chat</span>
+                  </button>
+                  <button type="button" class="btn-icon indigo" title="SMS ile gönder" aria-label="SMS ile gönder" (click)="sendViaSms(link)">
+                    <span class="material-symbols-outlined text-base" aria-hidden="true">sms</span>
+                  </button>
+                  <button type="button" class="btn-icon" title="Bağlantıyı kopyala" aria-label="Bağlantıyı kopyala" (click)="copyLink(link)">
+                    <span class="material-symbols-outlined text-base" aria-hidden="true">content_copy</span>
+                  </button>
+                  <button type="button" class="btn-icon" title="Bağlantıyı iptal et" aria-label="Bağlantıyı iptal et" (click)="cancelLink(link)">
+                    <span class="material-symbols-outlined text-base" aria-hidden="true">link_off</span>
+                  </button>
+                }
+                <button type="button" class="btn-action primary" title="Müşterinin göreceği ödeme sayfasını aç" (click)="openCustomerCheckoutView(link)">
+                  <span class="material-symbols-outlined text-xs" aria-hidden="true">launch</span>
                   <span>Ödeme Sayfası</span>
                 </button>
               </div>
@@ -263,7 +268,15 @@
           <tr>
             <td colspan="8" class="empty-cell">
               <span class="material-symbols-outlined empty-icon">link_off</span>
-              <p>Arama kriterlerine uygun ödeme linki bulunamadı.</p>
+              @if (loading()) {
+                <p>Yükleniyor…</p>
+              } @else if (loadError()) {
+                <p>{{ loadError() }}</p>
+              } @else if (paymentLinks().length === 0) {
+                <p>Henüz ödeme bağlantısı yok. Online kapora açıksa randevu sayfanızdan gelen kaporalar da burada listelenir.</p>
+              } @else {
+                <p>Arama kriterlerine uygun ödeme bağlantısı bulunamadı.</p>
+              }
             </td>
           </tr>
         }
@@ -284,7 +297,7 @@
         </div>
         <div>
           <h2 class="modal-title">Yeni Müşteri Ödeme Linki Oluştur</h2>
-          <p class="modal-desc">Randevu kaporası, seans veya cüzdan için 3D Secure güvenli link üretin.</p>
+          <p class="modal-desc">Müşteri kartıyla iyzico 3D Secure üzerinden öder; para sizin iyzico hesabınıza geçer.</p>
         </div>
         <button type="button" class="close-btn" (click)="closeCreateModal()">
           <span class="material-symbols-outlined">close</span>
@@ -368,8 +381,9 @@
 
         <div class="form-row">
           <div class="form-group flex-1">
-            <label class="form-label">Bağlantı Geçerlilik Süresi</label>
+            <label class="form-label" for="pl-expiry">Bağlantı Geçerlilik Süresi</label>
             <select
+              id="pl-expiry"
               class="form-select"
               [ngModel]="newExpiresInHours()"
               (ngModelChange)="newExpiresInHours.set($event)"
@@ -381,16 +395,6 @@
               <option [value]="168">7 Gün (1 Hafta)</option>
             </select>
           </div>
-
-          <div class="form-group flex-1">
-            <label class="form-label">Klinik Şubesi</label>
-            <input
-              type="text"
-              class="form-input"
-              [ngModel]="newBranchName()"
-              (ngModelChange)="newBranchName.set($event)"
-            />
-          </div>
         </div>
 
         <!-- WhatsApp Preview Box -->
@@ -401,15 +405,15 @@
           </div>
           <p class="preview-text">
             Sayın {{ newCustomerName() || '[Müşteri Adı]' }},<br>
-            OdivonPro Güzellik Merkezi bünyesindeki "{{ newTitle() }}" işleminiz için {{ newAmount() | currency:'TRY':'symbol':'1.0-0':'tr' }} tutarındaki güvenli ödeme bağlantınız:<br>
-            <span class="text-indigo-600 font-mono font-semibold">https://odivon.beauty/pay/LNK-XXXX</span>
+            "{{ newTitle() }}" işleminiz için {{ newAmount() | currency:'TRY':'symbol':'1.0-0':'tr' }} tutarındaki güvenli ödeme bağlantınız:<br>
+            <span class="text-indigo-600 font-mono font-semibold">{{ origin }}/pay/…</span>
           </p>
         </div>
       </div>
 
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" (click)="closeCreateModal()">İptal</button>
-        <button type="button" class="btn btn-primary" (click)="savePaymentLink()">
+        <button type="button" class="btn btn-primary" [disabled]="creating()" (click)="savePaymentLink()">
           <span class="material-symbols-outlined">check</span>
           <span>Ödeme Linkini Oluştur</span>
         </button>
@@ -418,72 +422,134 @@
   </div>
 }
 
-<!-- 2. QR CODE BANKO MODAL -->
-@if (isQrModalOpen() && selectedLinkForQr(); as link) {
-  <div class="modal-backdrop" (click)="closeQrModal()">
-    <div class="modal-card modal-sm text-center" (click)="$event.stopPropagation()">
+<!-- 2. ONLINE PAYMENT SETTINGS -->
+@if (isSettingsOpen()) {
+  <div class="modal-backdrop" (click)="closeSettings()">
+    <div class="modal-card modal-md" role="dialog" aria-modal="true" aria-labelledby="pay-settings-title" (click)="$event.stopPropagation()">
       <div class="modal-header">
-        <div>
-          <h2 class="modal-title">Karekod (QR) İle Ödeme</h2>
-          <span class="text-xs text-slate-500">{{ link.customerName }} | {{ link.linkCode }}</span>
+        <div class="modal-header-icon indigo">
+          <span class="material-symbols-outlined" aria-hidden="true">tune</span>
         </div>
-        <button type="button" class="close-btn" (click)="closeQrModal()">
-          <span class="material-symbols-outlined">close</span>
+        <div>
+          <h2 class="modal-title" id="pay-settings-title">Online ödeme ayarları</h2>
+          <p class="modal-desc">iyzico hesabınız, online randevu kaporası ve iptal ücreti.</p>
+        </div>
+        <button type="button" class="close-btn" aria-label="Kapat" (click)="closeSettings()">
+          <span class="material-symbols-outlined" aria-hidden="true">close</span>
         </button>
       </div>
 
-      <div class="modal-body items-center">
-        <p class="text-sm text-slate-600 mb-2">
-          Müşteri telefon kamerasını açarak aşağıdaki QR kodu tarayabilir ve 3D Secure ile ödemesini saniyeler içinde tamamlayabilir.
-        </p>
-
-        <!-- Simulated SVG QR Code -->
-        <div class="qr-canvas-box">
-          <svg viewBox="0 0 200 200" width="180" height="180" class="qr-svg">
-            <rect width="200" height="200" fill="#ffffff" rx="12"/>
-            <!-- Corner marker 1 -->
-            <rect x="20" y="20" width="45" height="45" fill="#1e1b4b" rx="6"/>
-            <rect x="28" y="28" width="29" height="29" fill="#ffffff" rx="4"/>
-            <rect x="34" y="34" width="17" height="17" fill="#4338ca" rx="2"/>
-            <!-- Corner marker 2 -->
-            <rect x="135" y="20" width="45" height="45" fill="#1e1b4b" rx="6"/>
-            <rect x="143" y="28" width="29" height="29" fill="#ffffff" rx="4"/>
-            <rect x="149" y="34" width="17" height="17" fill="#4338ca" rx="2"/>
-            <!-- Corner marker 3 -->
-            <rect x="20" y="135" width="45" height="45" fill="#1e1b4b" rx="6"/>
-            <rect x="28" y="143" width="29" height="29" fill="#ffffff" rx="4"/>
-            <rect x="34" y="149" width="17" height="17" fill="#4338ca" rx="2"/>
-            <!-- Data dots -->
-            <rect x="75" y="25" width="10" height="10" fill="#312e81"/>
-            <rect x="95" y="25" width="10" height="10" fill="#4f46e5"/>
-            <rect x="115" y="25" width="10" height="10" fill="#312e81"/>
-            <rect x="75" y="45" width="10" height="10" fill="#4338ca"/>
-            <rect x="95" y="55" width="15" height="15" fill="#1e1b4b" rx="3"/>
-            <rect x="80" y="80" width="40" height="40" fill="#4f46e5" rx="4"/>
-            <!-- Center icon -->
-            <circle cx="100" cy="100" r="14" fill="#ffffff"/>
-            <text x="100" y="104" text-anchor="middle" font-size="10" font-weight="bold" fill="#4f46e5">✨</text>
-            <rect x="135" y="75" width="10" height="10" fill="#312e81"/>
-            <rect x="155" y="85" width="10" height="10" fill="#4f46e5"/>
-            <rect x="145" y="105" width="15" height="15" fill="#1e1b4b"/>
-            <rect x="75" y="135" width="12" height="12" fill="#4338ca"/>
-            <rect x="95" y="145" width="12" height="12" fill="#312e81"/>
-            <rect x="115" y="135" width="12" height="12" fill="#4f46e5"/>
-            <rect x="140" y="140" width="35" height="35" fill="#312e81" rx="4"/>
-          </svg>
+      <div class="modal-body">
+        <h3 class="settings-title">1. iyzico hesabı</h3>
+        @if (keys()?.configured) {
+          <p class="settings-hint">
+            Kayıtlı anahtarlar: {{ keys()?.apiKeyHint }} / {{ keys()?.secretKeyHint }}
+            @if (keys()?.lastTest; as t) {
+              · Son test: {{ t.ok ? 'başarılı' : 'başarısız' }} ({{ t.at | date:'dd.MM.yyyy HH:mm' }})
+            }
+          </p>
+        } @else {
+          <p class="settings-hint">iyzico üye işyeri panelinizdeki API anahtarı ve gizli anahtarı girin. Anahtarlar şifreli saklanır, yalnız son 4 hanesi gösterilir.</p>
+        }
+        <div class="form-row">
+          <div class="form-group flex-1">
+            <label class="form-label" for="iyz-api">API anahtarı</label>
+            <input id="iyz-api" type="password" autocomplete="off" class="form-input font-mono"
+              [placeholder]="keys()?.configured ? 'Değiştirmek için yeni anahtar girin' : 'sandbox-… veya canlı anahtar'"
+              [ngModel]="keyApi()" (ngModelChange)="keyApi.set($event)" />
+          </div>
+          <div class="form-group flex-1">
+            <label class="form-label" for="iyz-secret">Gizli anahtar</label>
+            <input id="iyz-secret" type="password" autocomplete="off" class="form-input font-mono"
+              [ngModel]="keySecret()" (ngModelChange)="keySecret.set($event)" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group flex-1">
+            <label class="form-label" for="iyz-mode">Ortam</label>
+            <select id="iyz-mode" class="form-select" [ngModel]="keyMode()" (ngModelChange)="keyMode.set($event)">
+              <option value="sandbox">Test (sandbox) — para çekilmez</option>
+              <option value="live">Canlı — gerçek ödeme</option>
+            </select>
+          </div>
+          <div class="form-group flex-1 checkbox-group">
+            <label class="check-label">
+              <input type="checkbox" [ngModel]="keyEnabled()" (ngModelChange)="keyEnabled.set($event)" />
+              Kartla ödeme açık
+            </label>
+          </div>
+        </div>
+        <div class="settings-actions">
+          @if (keys()?.configured) {
+            <button type="button" class="btn btn-secondary" (click)="removeKeys()">Anahtarları sil</button>
+          }
+          <button type="button" class="btn btn-primary" [disabled]="savingKeys()" (click)="saveKeys()">
+            {{ savingKeys() ? 'Kaydediliyor…' : 'Kaydet ve test et' }}
+          </button>
         </div>
 
-        <div class="qr-amount-pill mt-2">
-          <span>Ödenecek Tutar:</span>
-          <span class="font-bold text-indigo-700 text-lg">{{ link.amount | currency:'TRY':'symbol':'1.0-0':'tr' }}</span>
+        <h3 class="settings-title">2. Online randevu kaporası ({{ branchName() }})</h3>
+        <label class="check-label">
+          <input type="checkbox" [disabled]="!cardReady()" [ngModel]="policy().enabled" (ngModelChange)="patchPolicy('enabled', $event)" />
+          Online randevu sayfasından alınan randevularda kapora iste
+        </label>
+        @if (!cardReady()) {
+          <p class="settings-hint">Kaporayı açmak için önce iyzico hesabınızı kaydedip açın.</p>
+        }
+        <div class="form-row">
+          <div class="form-group flex-1">
+            <label class="form-label" for="dep-mode">Kapora tutarı</label>
+            <select id="dep-mode" class="form-select" [ngModel]="policy().mode" (ngModelChange)="patchPolicy('mode', $event)">
+              <option value="fixed">Sabit tutar</option>
+              <option value="percent">Hizmet fiyatının yüzdesi</option>
+            </select>
+          </div>
+          @if (policy().mode === 'fixed') {
+            <div class="form-group flex-1">
+              <label class="form-label" for="dep-fixed">Tutar (₺)</label>
+              <input id="dep-fixed" type="number" min="0" step="10" class="form-input"
+                [ngModel]="policy().fixedAmount" (ngModelChange)="patchPolicy('fixedAmount', $event)" />
+            </div>
+          } @else {
+            <div class="form-group flex-1">
+              <label class="form-label" for="dep-percent">Yüzde (%)</label>
+              <input id="dep-percent" type="number" min="1" max="100" class="form-input"
+                [ngModel]="policy().percent" (ngModelChange)="patchPolicy('percent', $event)" />
+            </div>
+          }
+          <div class="form-group flex-1">
+            <label class="form-label" for="dep-hold">Ödeme süresi (dk)</label>
+            <input id="dep-hold" type="number" min="10" max="1440" class="form-input"
+              [ngModel]="policy().holdMinutes" (ngModelChange)="patchPolicy('holdMinutes', $event)" />
+          </div>
         </div>
+        <p class="settings-hint">Müşteri bu süre içinde ödemezse saat tekrar boşa çıkar. Bir hizmete özel tutar için hizmet kaydına "depositAmount" (₺, 0 = kaporasız) eklenebilir.</p>
+
+        <h3 class="settings-title">3. İptal ücreti</h3>
+        <div class="form-row">
+          <div class="form-group flex-1">
+            <label class="form-label" for="dep-free">Ücretsiz iptal (randevudan kaç saat önce)</label>
+            <input id="dep-free" type="number" min="0" max="336" class="form-input"
+              [ngModel]="policy().freeCancelHours" (ngModelChange)="patchPolicy('freeCancelHours', $event)" />
+          </div>
+          <div class="form-group flex-1">
+            <label class="form-label" for="dep-fee">Geç iptal / gelmeme ücreti (kaporanın %'si)</label>
+            <input id="dep-fee" type="number" min="0" max="100" class="form-input"
+              [ngModel]="policy().lateCancelFeePercent" (ngModelChange)="patchPolicy('lateCancelFeePercent', $event)" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="dep-note">Müşteriye not (isteğe bağlı)</label>
+          <textarea id="dep-note" class="form-textarea" rows="2" maxlength="500"
+            [ngModel]="policy().note" (ngModelChange)="patchPolicy('note', $event)"></textarea>
+        </div>
+        <p class="settings-hint">Kesilen ücret kaporadan düşülür; iade edilecek kısım randevuda "İade edilecek" olarak görünür ve iyzico panelinden iade edilir.</p>
       </div>
 
-      <div class="modal-footer justify-center">
-        <button type="button" class="btn btn-secondary" (click)="closeQrModal()">Kapat</button>
-        <button type="button" class="btn btn-primary" (click)="copyLink(link)">
-          <span class="material-symbols-outlined">content_copy</span>
-          <span>Bağlantıyı Kopyala</span>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" (click)="closeSettings()">Kapat</button>
+        <button type="button" class="btn btn-primary" [disabled]="savingPolicy()" (click)="savePolicy()">
+          {{ savingPolicy() ? 'Kaydediliyor…' : 'Kapora ve iptal kurallarını kaydet' }}
         </button>
       </div>
     </div>

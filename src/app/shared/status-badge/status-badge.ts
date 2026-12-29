@@ -12,10 +12,10 @@ export class StatusBadge {
     if (['active', 'paid', 'completed', 'done', 'healthy', 'configured', 'available', 'vip', 'low', 'dusuk', 'signed'].includes(s)) {
       return 'badge-emerald odv-badge';
     }
-    if (['critical', 'refunded', 'cancelled', 'maintenance', 'error', 'high', 'yuksek', 'revoked', 'expired', 'unpaid', 'no_show', 'no-show'].includes(s)) {
+    if (['critical', 'refunded', 'cancelled', 'maintenance', 'error', 'high', 'yuksek', 'revoked', 'expired', 'unpaid', 'no_show', 'no-show', 'deposit_expired', 'forfeited'].includes(s)) {
       return 'badge-rose odv-badge';
     }
-    if (['draft', 'partial', 'due', 'review', 'processing', 'pending', 'waiting', 'medium', 'orta'].includes(s)) {
+    if (['draft', 'partial', 'due', 'review', 'processing', 'pending', 'waiting', 'medium', 'orta', 'awaiting_deposit', 'refund_due', 'partially_forfeited'].includes(s)) {
       return 'badge-amber odv-badge';
     }
     if (['scheduled', 'in-progress', 'in_progress', 'confirmed', 'ready', 'frozen'].includes(s)) {
@@ -32,10 +32,10 @@ export class StatusBadge {
     if (['active', 'paid', 'completed', 'done', 'healthy', 'configured', 'available', 'vip', 'low', 'dusuk', 'signed'].includes(s)) {
       return 'bg-emerald-500';
     }
-    if (['critical', 'refunded', 'cancelled', 'maintenance', 'error', 'high', 'yuksek', 'revoked', 'expired', 'unpaid', 'no_show', 'no-show'].includes(s)) {
+    if (['critical', 'refunded', 'cancelled', 'maintenance', 'error', 'high', 'yuksek', 'revoked', 'expired', 'unpaid', 'no_show', 'no-show', 'deposit_expired', 'forfeited'].includes(s)) {
       return 'bg-rose-500';
     }
-    if (['draft', 'partial', 'due', 'review', 'processing', 'pending', 'waiting', 'medium', 'orta'].includes(s)) {
+    if (['draft', 'partial', 'due', 'review', 'processing', 'pending', 'waiting', 'medium', 'orta', 'awaiting_deposit', 'refund_due', 'partially_forfeited'].includes(s)) {
       return 'bg-amber-500';
     }
     if (['scheduled', 'in-progress', 'in_progress', 'confirmed', 'ready', 'frozen'].includes(s)) {
@@ -89,6 +89,11 @@ export class StatusBadge {
       unpaid: 'Ödenmedi',
       no_show: 'Gelmedi',
       'no-show': 'Gelmedi',
+      awaiting_deposit: 'Kapora Bekleniyor',
+      deposit_expired: 'Kapora Ödenmedi',
+      refund_due: 'Kapora İade Edilecek',
+      forfeited: 'Kapora Kesildi',
+      partially_forfeited: 'Kapora Kısmen Kesildi',
     };
     return map[s.toLowerCase()] || s;
   });

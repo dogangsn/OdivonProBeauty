@@ -1,88 +1,70 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { vi } from 'vitest';
-import Swal from 'sweetalert2';
+import { OnlinePaymentsApi, PublicPayLink } from '../../../core/payment-link/online-payments.service';
 import { PublicCheckout } from './public-checkout';
 
-describe('PublicCheckout Customer Payment Page', () => {
-  beforeEach(async () => {
-    Object.defineProperty(window, 'matchMedia', {
-      writable: true,
-      value: vi.fn().mockImplementation((query) => ({
-        matches: false,
-        media: query,
-        onchange: null,
-        addListener: vi.fn(),
-        removeListener: vi.fn(),
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-        dispatchEvent: vi.fn(),
-      })),
-    });
+const LINK: PublicPayLink = {
+  code: 'ABCDEFGH23',
+  title: 'Cilt bakımı randevu kaporası',
+  description: '',
+  amount: 250,
+  paymentType: 'deposit',
+  status: 'pending',
+  expiresAt: '2030-01-01T10:00:00Z',
+  paidAt: null,
+  transactionId: null,
+  customerName: 'Ece K.',
+  businessName: 'Lumiere',
+  logoUrl: null,
+  branchName: 'Merkez',
+  branchPhone: '',
+  appointment: { serviceName: 'Cilt bakımı', staffName: 'Ayşe', startAt: '2030-01-02T10:00:00+03:00', status: 'awaiting_deposit' },
+  cancellationTerms: 'Randevudan 24 saat öncesine kadar ücretsiz iptal edebilirsiniz.',
+  cardPaymentsReady: true,
+};
 
-    vi.spyOn(Swal, 'fire').mockResolvedValue({
-      isConfirmed: true,
-      isDenied: false,
-      isDismissed: false,
-      value: true,
-    } as never);
+async function setup(query: Record<string, string>, api: Partial<OnlinePaymentsApi>) {
+  await TestBed.configureTestingModule({
+    imports: [PublicCheckout],
+    providers: [
+      { provide: OnlinePaymentsApi, useValue: api },
+      {
+        provide: ActivatedRoute,
+        useValue: { snapshot: { paramMap: convertToParamMap({ linkId: 'ABCDEFGH23' }), queryParamMap: convertToParamMap(query) } },
+      },
+    ],
+  }).compileComponents();
+  const fixture = TestBed.createComponent(PublicCheckout);
+  await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
+  return fixture.componentInstance;
+}
 
-    await TestBed.configureTestingModule({
-      imports: [PublicCheckout],
-      providers: [provideRouter([])],
-    }).compileComponents();
+describe('PublicCheckout (/pay/<code>)', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('shows the open link and starts the iyzico checkout with the server amount', async () => {
+    const publicCheckout = vi.fn().mockRejectedValue(new Error('Bu ödeme bağlantısı artık geçerli değil.'));
+    const page = await setup({}, { publicLink: vi.fn().mockResolvedValue(LINK), publicCheckout });
+    expect(page.state()).toBe('open');
+    await page.pay();
+    expect(publicCheckout).toHaveBeenCalledWith('ABCDEFGH23');
+    expect(page.checkoutError()).toContain('geçerli değil');
+    expect(page.redirecting()).toBe(false);
   });
 
-  afterEach(() => {
-    vi.restoreAllMocks();
+  it('reads the result from the server after iyzico returns', async () => {
+    const publicLink = vi.fn()
+      .mockResolvedValueOnce(LINK)
+      .mockResolvedValueOnce({ ...LINK, status: 'paid', paidAt: '2030-01-01T09:00:00Z' });
+    const publicSession = vi.fn().mockResolvedValue({ id: 's1', status: 'succeeded', amountKurus: 25000, mode: 'sandbox' });
+    const page = await setup({ paymentSession: 's1', status: 'succeeded' }, { publicLink, publicSession });
+    expect(publicSession).toHaveBeenCalledWith('ABCDEFGH23', 's1');
+    expect(page.state()).toBe('paid');
   });
 
-  it('initializes checkout page with payment link data', () => {
-    const fixture = TestBed.createComponent(PublicCheckout);
-    const component = fixture.componentInstance;
-    expect(component).toBeTruthy();
-    expect(component.paymentLink()).toBeDefined();
-    expect(component.paymentLink().amount).toBeGreaterThan(0);
-    expect(component.installmentOptions().length).toBeGreaterThan(0);
-  });
-
-  it('detects card brand dynamically from card number', () => {
-    const fixture = TestBed.createComponent(PublicCheckout);
-    const component = fixture.componentInstance;
-
-    component.cardNumber.set('4543 1200 4491 8821');
-    expect(component.detectedCardBrand()).toBe('Visa');
-
-    component.cardNumber.set('5428 1900 4421 9901');
-    expect(component.detectedCardBrand()).toBe('Mastercard');
-
-    component.cardNumber.set('9792 1100 2233 4455');
-    expect(component.detectedCardBrand()).toBe('Troy');
-  });
-
-  it('calculates installment amounts and allows selection', () => {
-    const fixture = TestBed.createComponent(PublicCheckout);
-    const component = fixture.componentInstance;
-
-    component.selectInstallment(3);
-    expect(component.selectedInstallment()).toBe(3);
-  });
-
-  it('handles 3D Secure OTP confirmation and completes payment', async () => {
-    vi.useFakeTimers();
-    const fixture = TestBed.createComponent(PublicCheckout);
-    const component = fixture.componentInstance;
-
-    component.triggerSubmitPayment();
-    expect(component.isOtpModalOpen()).toBe(true);
-
-    component.otpInput.set('582914');
-    component.confirmOtp();
-
-    vi.advanceTimersByTime(1200);
-
-    expect(component.isPaidSuccess()).toBe(true);
-    expect(component.paymentLink().status).toBe('paid');
-    vi.useRealTimers();
+  it('shows a closed state for an expired link', async () => {
+    const page = await setup({}, { publicLink: vi.fn().mockResolvedValue({ ...LINK, status: 'expired' }) });
+    expect(page.state()).toBe('closed');
   });
 });

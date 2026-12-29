@@ -1,0 +1,1478 @@
+From 71fb15e6962f0be09c0e868344911a163fb1d4d2 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 29 Dec 2026 14:39:46 +0000
+Subject: [PATCH] =?UTF-8?q?Beauty:=20online=20kapora,=20iptal=20=C3=BCcret?=
+ =?UTF-8?q?i=20ve=20ger=C3=A7ek=20=C3=B6deme=20ba=C4=9Flant=C4=B1lar=C4=B1?=
+ =?UTF-8?q?=20(iyzico)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- Salon kendi iyzico anahtarlarını kaydeder (beauty/online-payments/keys); para salonun hesabına geçer.
+- Şube kapora kuralı (sabit / hizmet fiyatının yüzdesi, ödeme süresi, ücretsiz iptal saati, geç iptal ücreti %).
+- Online randevu: kapora açıksa randevu awaiting_deposit olarak saati tutar, /pay/<kod> ödenince confirmed olur
+  ve onay SMS'i o zaman gider; süresinde ödenmeyenler saatlik işte deposit_expired olur.
+- Gerçek ödeme bağlantıları: panelden oluşturma, SMS ile gönderme, iptal; herkese açık beauty/public/pay/:code.
+- PaymentsService: beauty_payment_link kaynağı; ödeme tek seferde bağlantıyı, randevuyu ve beautyPayments kaydını günceller.
+- İptal / gelmedi: ödenmiş kapora erken iptalde iade edilecek, geç iptal veya gelmemede kuraldaki oran iptal ücreti olarak kesilir.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_0137NU6N52QLBToooVcvKrVQ
+---
+ src/bootstrap.ts                              |   7 +
+ src/modules/beauty/beauty.module.ts           |  13 +-
+ src/modules/beauty/beauty.service.ts          |  31 +-
+ .../beauty/booking/beauty-booking.service.ts  | 112 ++++-
+ .../deposits/beauty-deposit-policy.spec.ts    |  58 +++
+ .../beauty/deposits/beauty-deposit-policy.ts  | 166 +++++++
+ .../beauty-online-payments.controller.ts      |  82 ++++
+ .../deposits/beauty-online-payments.dto.ts    |  46 ++
+ .../beauty-online-payments.service.ts         | 441 ++++++++++++++++++
+ src/modules/payments/iyzico.provider.ts       |   1 +
+ src/modules/payments/payment-provider.ts      |   2 +-
+ src/modules/payments/payments.service.spec.ts |  33 ++
+ src/modules/payments/payments.service.ts      | 114 ++++-
+ 13 files changed, 1089 insertions(+), 17 deletions(-)
+ create mode 100644 src/modules/beauty/deposits/beauty-deposit-policy.spec.ts
+ create mode 100644 src/modules/beauty/deposits/beauty-deposit-policy.ts
+ create mode 100644 src/modules/beauty/deposits/beauty-online-payments.controller.ts
+ create mode 100644 src/modules/beauty/deposits/beauty-online-payments.dto.ts
+ create mode 100644 src/modules/beauty/deposits/beauty-online-payments.service.ts
+
+diff --git a/src/bootstrap.ts b/src/bootstrap.ts
+index e588553..1249af5 100644
+--- a/src/bootstrap.ts
++++ b/src/bootstrap.ts
+@@ -13,6 +13,7 @@ import { allowedCorsOrigins, CorsDecision, corsFor } from './config/cors';
+ import { GymClassBookingService } from './modules/gym/ops/class-booking.service';
+ import { GymRemindersService } from './modules/gym/reminders/reminders.service';
+ import { BeautyAppointmentNotifierService } from './modules/beauty/sms/beauty-appointment-notifier.service';
++import { BeautyOnlinePaymentsService } from './modules/beauty/deposits/beauty-online-payments.service';
+ import { HairJobsService } from './modules/hair/jobs/hair-jobs.service';
+ import { SaasBillingService } from './modules/payments/saas-billing.service';
+ import { PlatformDemosService } from './modules/platform/demos/demos.service';
+@@ -159,6 +160,12 @@ export async function runHairJobs(): Promise<void> {
+   } catch (error) {
+     console.error('Beauty reminder job failed', error);
+   }
++  // Beauty: online bookings whose deposit (kapora) was not paid in time release their slot.
++  try {
++    await application.get(BeautyOnlinePaymentsService).expireHoldsAllTenants();
++  } catch (error) {
++    console.error('Beauty deposit expiry job failed', error);
++  }
+   // Vet: appointment and vaccine reminders to pet owners' phones.
+   try {
+     await application.get(VetRemindersService).runAllTenants();
+diff --git a/src/modules/beauty/beauty.module.ts b/src/modules/beauty/beauty.module.ts
+index b617646..b20794d 100644
+--- a/src/modules/beauty/beauty.module.ts
++++ b/src/modules/beauty/beauty.module.ts
+@@ -1,5 +1,11 @@
+ import { Module } from '@nestjs/common';
+ import { IdentityModule } from '../identity/identity.module';
++import { PaymentsModule } from '../payments/payments.module';
++import {
++  BeautyOnlinePaymentsController,
++  BeautyPublicPayController,
++} from './deposits/beauty-online-payments.controller';
++import { BeautyOnlinePaymentsService } from './deposits/beauty-online-payments.service';
+ import { TenantModule } from '../tenant/tenant.module';
+ import {
+   BeautyAppointmentsController,
+@@ -30,7 +36,7 @@ import { BeautySmsController } from './sms/beauty-sms.controller';
+ import { BeautySmsService } from './sms/beauty-sms.service';
+ 
+ @Module({
+-  imports: [IdentityModule, TenantModule],
++  imports: [IdentityModule, TenantModule, PaymentsModule],
+   controllers: [
+     BeautyBookingLinkController,
+     BeautyPublicBookingController,
+@@ -38,6 +44,8 @@ import { BeautySmsService } from './sms/beauty-sms.service';
+     BeautyWhatsappWebhookController,
+     BeautyAiAssistantController,
+     BeautySmsController,
++    BeautyOnlinePaymentsController,
++    BeautyPublicPayController,
+     BeautyCoreController,
+     BeautyMobileAccessController,
+     BeautyAppointmentsController,
+@@ -55,7 +63,8 @@ import { BeautySmsService } from './sms/beauty-sms.service';
+     BeautyWhatsappService,
+     BeautySmsService,
+     BeautyAppointmentNotifierService,
++    BeautyOnlinePaymentsService,
+   ],
+-  exports: [BeautyService, BeautyBookingService, BeautyAppointmentNotifierService],
++  exports: [BeautyService, BeautyBookingService, BeautyAppointmentNotifierService, BeautyOnlinePaymentsService],
+ })
+ export class BeautyModule {}
+diff --git a/src/modules/beauty/beauty.service.ts b/src/modules/beauty/beauty.service.ts
+index dc1f10d..7ce8a16 100644
+--- a/src/modules/beauty/beauty.service.ts
++++ b/src/modules/beauty/beauty.service.ts
+@@ -1,3 +1,4 @@
++import { cancellationOutcome, cancellationPatch } from './deposits/beauty-deposit-policy';
+ import { runInBackground } from '../../shared/http/background';
+ import { BeautyAppointmentNotifierService } from './sms/beauty-appointment-notifier.service';
+ import {
+@@ -138,7 +139,13 @@ export class BeautyService {
+   create(resource: string, dto: BeautyRecordDto, meta: AuditMeta) {
+     return this.store.create(resource, dto.data, dto.branchId, meta);
+   }
+-  update(resource: string, id: string, dto: BeautyRecordDto, meta: AuditMeta) {
++  async update(resource: string, id: string, dto: BeautyRecordDto, meta: AuditMeta) {
++    if (resource === 'appointments' && typeof dto.data['status'] === 'string') {
++      const current = await this.store.get(resource, id);
++      const data = { ...dto.data, ...depositSettlement(current, String(dto.data['status']), dto.data['waiveCancellationFee'] === true) };
++      delete data['waiveCancellationFee'];
++      return this.store.update(resource, id, data, meta);
++    }
+     return this.store.update(resource, id, dto.data, meta);
+   }
+   remove(resource: string, id: string, meta: AuditMeta) {
+@@ -252,6 +259,8 @@ export class BeautyService {
+     const current = await this.store.get('appointments', id);
+     const allowed: Record<string, readonly string[]> = {
+       pending: ['confirmed', 'cancelled'],
++      awaiting_deposit: ['confirmed', 'cancelled'],
++      deposit_expired: ['confirmed', 'cancelled'],
+       confirmed: ['checked-in', 'cancelled', 'no-show', 'rescheduled'],
+       'checked-in': ['in-progress', 'cancelled'],
+       'in-progress': ['completed'],
+@@ -262,7 +271,7 @@ export class BeautyService {
+     return this.store.update(
+       'appointments',
+       id,
+-      { status, reason, [`${status}At`]: new Date().toISOString() },
++      { status, reason, [`${status}At`]: new Date().toISOString(), ...depositSettlement(current, status) },
+       meta,
+     );
+   }
+@@ -571,3 +580,21 @@ function stringValue(value: unknown): string | undefined {
+ function number(value: unknown, fallback = 0): number {
+   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+ }
++
++/**
++ * Deposit fields for a panel status change: a paid deposit on cancel / no-show becomes refundable
++ * or (partly) kept as the cancellation fee; an unpaid hold is closed. Empty when nothing changes.
++ */
++export function depositSettlement(
++  current: Record<string, unknown>,
++  nextStatus: string,
++  waive = false,
++): Record<string, unknown> {
++  if (String(current['status']) === nextStatus) return {};
++  const kind = nextStatus === 'cancelled' ? 'cancelled' : nextStatus === 'no_show' || nextStatus === 'no-show' ? 'no_show' : null;
++  if (!kind) return {};
++  const outcome = cancellationOutcome(current, kind, new Date(), waive);
++  if (outcome) return cancellationPatch(outcome, new Date().toISOString());
++  if (current['depositStatus'] === 'awaiting') return { depositStatus: 'expired' };
++  return {};
++}
+diff --git a/src/modules/beauty/booking/beauty-booking.service.ts b/src/modules/beauty/booking/beauty-booking.service.ts
+index 616e65d..cf6e6eb 100644
+--- a/src/modules/beauty/booking/beauty-booking.service.ts
++++ b/src/modules/beauty/booking/beauty-booking.service.ts
+@@ -21,6 +21,15 @@ import {
+   SaveBookingLinkDto,
+ } from './beauty-booking.dto';
+ import { liveSnapshot } from '../../../shared/firestore/live-docs';
++import {
++  blocksSlot,
++  cancellationOutcome,
++  cancellationPatch,
++  cancellationTermsText,
++  depositAmountFor,
++  normalizeDepositPolicy,
++} from '../deposits/beauty-deposit-policy';
++import { BeautyOnlinePaymentsService } from '../deposits/beauty-online-payments.service';
+ 
+ export const PUBLIC_SLUGS_COLLECTION = 'publicSlugs';
+ 
+@@ -98,8 +107,32 @@ export class BeautyBookingService {
+     private readonly tenantContext: TenantContext,
+     private readonly tenants: TenantService,
+     private readonly notifier: BeautyAppointmentNotifierService,
++    private readonly onlinePayments: BeautyOnlinePaymentsService,
+   ) {}
+ 
++  /** The branch's deposit policy, switched off when the salon cannot take card payments. */
++  private async activeDepositPolicy(branch: BranchData) {
++    const policy = normalizeDepositPolicy(branch['depositPolicy']);
++    if (!policy.enabled) return policy;
++    const ready = await this.onlinePayments.cardPaymentsReady(this.store.tenantId());
++    return ready ? policy : { ...policy, enabled: false };
++  }
++
++  private depositView(appt: Record<string, unknown>) {
++    const amount = Number(appt['depositAmount'] ?? 0);
++    if (!appt['depositStatus'] || !(amount > 0)) return null;
++    const terms = (appt['depositTerms'] as Record<string, unknown> | undefined) ?? {};
++    return {
++      amount,
++      status: String(appt['depositStatus']),
++      dueAt: String(appt['depositDueAt'] ?? '') || null,
++      payPath: appt['status'] === 'awaiting_deposit' ? String(appt['depositPayPath'] ?? '') || null : null,
++      cancellationFeeAmount: appt['cancellationFeeAmount'] !== undefined ? Number(appt['cancellationFeeAmount']) : null,
++      refundAmount: appt['depositRefundAmount'] !== undefined ? Number(appt['depositRefundAmount']) : null,
++      termsText: cancellationTermsText(normalizeDepositPolicy({ ...terms, enabled: true })),
++    };
++  }
++
+   async getLink(branchId?: string) {
+     const branch = await this.resolveBranch(branchId);
+     if (!branch) {
+@@ -213,12 +246,18 @@ export class BeautyBookingService {
+         workDayEnd: String(branch.workDayEnd || '19:00'),
+         timeZone: String(branch.timeZone || 'Europe/Istanbul'),
+         maxDaysAhead: 60,
++        deposit: await this.activeDepositPolicy(branch).then((policy) =>
++          policy.enabled
++            ? { enabled: true, holdMinutes: policy.holdMinutes, termsText: cancellationTermsText(policy), note: policy.note }
++            : { enabled: false, holdMinutes: 0, termsText: '', note: '' },
++        ),
+       };
+     });
+   }
+ 
+   async services(slug: string) {
+     return this.withSalon(slug, true, async ({ branch }) => {
++      const policy = await this.activeDepositPolicy(branch);
+       const snap = await this.store.collection('beautyServices').get();
+       return snap.docs
+         .filter((doc) => {
+@@ -236,6 +275,7 @@ export class BeautyBookingService {
+             durationMin: Number(data['durationMin'] || data['duration'] || 30),
+             price: data['price'] !== undefined && data['price'] !== null ? Number(data['price']) : null,
+             categoryId: String(data['categoryId'] || ''),
++            depositAmount: depositAmountFor(policy, data) || null,
+           };
+         });
+     });
+@@ -315,10 +355,7 @@ export class BeautyBookingService {
+         .where('date', '==', date)
+         .get();
+       const activeAppts = apptsSnap.docs
+-        .filter((doc) => {
+-          const data = doc.data() as BeautyDoc;
+-          return !isDeleted(data) && data['status'] !== 'cancelled';
+-        })
++        .filter((doc) => blocksSlot(doc.data() as BeautyDoc, now))
+         .map((doc) => doc.data());
+ 
+       const [startH, startM] = workDayStart.split(':').map(Number);
+@@ -403,7 +440,7 @@ export class BeautyBookingService {
+         q.where('branchId', '==', branch.id).where('date', '==', dto.date),
+       );
+       const activeAppts = apptsSnap.docs
+-        .filter((d) => !isDeleted(d.data() as BeautyDoc) && d.data()['status'] !== 'cancelled')
++        .filter((d) => blocksSlot(d.data() as BeautyDoc))
+         .map((d) => d.data());
+ 
+       let chosenStaff: { id: string; name: string } | null = null;
+@@ -464,6 +501,12 @@ export class BeautyBookingService {
+         });
+       }
+ 
++      // Deposit (kapora): the slot is held until it is paid on /pay/<code>.
++      const policy = await this.activeDepositPolicy(branch);
++      const depositAmount = depositAmountFor(policy, service);
++      const needsDeposit = depositAmount > 0;
++      const depositDueAt = needsDeposit ? new Date(Date.now() + policy.holdMinutes * 60_000).toISOString() : null;
++
+       // Create appointment
+       const token = randomBytes(16).toString('hex');
+       const apptRef = this.store.newDoc('beautyAppointments');
+@@ -481,15 +524,49 @@ export class BeautyBookingService {
+         startAt: slotStartAt,
+         endAt: slotEndAt,
+         durationMinutes: durationMin,
+-        status: 'pending',
++        status: needsDeposit ? 'awaiting_deposit' : 'pending',
+         notes: dto.notes || '',
+         source,
+         cancelToken: token,
+         kvkkConsent: dto.kvkkConsent,
++        ...(needsDeposit
++          ? {
++              depositAmount,
++              depositStatus: 'awaiting',
++              depositDueAt,
++              depositTerms: { freeCancelHours: policy.freeCancelHours, lateCancelFeePercent: policy.lateCancelFeePercent },
++            }
++          : {}),
+         ...createBaseFields(apptRef.id, 'public:booking'),
+       };
+       await apptRef.set(appointmentData);
+-      void runInBackground(this.notifier.sendConfirmation({ ...appointmentData, id: apptRef.id }));
++      let deposit: ReturnType<BeautyBookingService['depositView']> = null;
++      if (needsDeposit) {
++        const link = await this.onlinePayments.createLinkDoc(
++          {
++            branchId: branch.id,
++            customerId,
++            customerName: dto.fullName,
++            customerPhone: dto.phone,
++            customerEmail: dto.email || null,
++            amount: depositAmount,
++            paymentType: 'deposit',
++            title: `${String(service['name'] || 'Hizmet')} randevu kaporası`,
++            description: `${dto.date.split('-').reverse().join('.')} saat ${dto.time} randevunuzu kesinleştirmek için kapora.`,
++            expiresAt: depositDueAt!,
++            appointmentId: apptRef.id,
++            appointmentServiceName: String(service['name'] || 'Hizmet'),
++            appointmentDate: slotStartAt,
++          },
++          'public:booking',
++        );
++        const extra = { depositLinkId: link.id, depositPayPath: link.shortUrl };
++        await apptRef.update(extra);
++        deposit = this.depositView({ ...appointmentData, ...extra });
++      } else {
++        // With a deposit the confirmation goes out once it is paid.
++        void runInBackground(this.notifier.sendConfirmation({ ...appointmentData, id: apptRef.id }));
++      }
+ 
+       return {
+         id: apptRef.id,
+@@ -503,8 +580,9 @@ export class BeautyBookingService {
+         startAt: slotStartAt,
+         endAt: slotEndAt,
+         timeZone: String(branch.timeZone || 'Europe/Istanbul'),
+-        status: 'pending',
++        status: needsDeposit ? 'awaiting_deposit' : 'pending',
+         canCancel: true,
++        deposit,
+       };
+     });
+   }
+@@ -533,7 +611,8 @@ export class BeautyBookingService {
+         endAt: String(appt['endAt'] || ''),
+         timeZone: String(branch.timeZone || 'Europe/Istanbul'),
+         status,
+-        canCancel: status === 'pending' || status === 'confirmed',
++        canCancel: status === 'pending' || status === 'confirmed' || status === 'awaiting_deposit',
++        deposit: this.depositView(appt),
+       };
+     });
+   }
+@@ -553,12 +632,24 @@ export class BeautyBookingService {
+         throw new BadRequestException('Bu randevu zaten iptal edilmiş.');
+       }
+ 
++      if (currentStatus === 'completed' || currentStatus === 'no_show' || currentStatus === 'no-show') {
++        throw new BadRequestException('Bu randevu artık iptal edilemez.');
++      }
++      const at = new Date().toISOString();
++      const outcome = cancellationOutcome(appt, 'cancelled');
++      const depositPatch: Record<string, unknown> = outcome
++        ? cancellationPatch(outcome, at)
++        : appt['depositStatus'] === 'awaiting' ? { depositStatus: 'expired' } : {};
+       await this.store.doc('beautyAppointments', id).update({
+         status: 'cancelled',
+-        cancelledAt: new Date().toISOString(),
++        cancelledAt: at,
+         cancellationReason: 'Müşteri online iptal etti',
++        ...depositPatch,
+         ...touchBaseFields('public:booking'),
+       });
++      if (appt['depositStatus'] === 'awaiting' && typeof appt['depositLinkId'] === 'string') {
++        await this.store.doc('beautyPaymentLinks', appt['depositLinkId']).update({ status: 'cancelled', cancelledAt: at }).catch(() => null);
++      }
+ 
+       return {
+         id: apptSnap.id,
+@@ -574,6 +665,7 @@ export class BeautyBookingService {
+         timeZone: String(branch.timeZone || 'Europe/Istanbul'),
+         status: 'cancelled',
+         canCancel: false,
++        deposit: this.depositView({ ...appt, ...depositPatch, status: 'cancelled' }),
+       };
+     });
+   }
+diff --git a/src/modules/beauty/deposits/beauty-deposit-policy.spec.ts b/src/modules/beauty/deposits/beauty-deposit-policy.spec.ts
+new file mode 100644
+index 0000000..bc45675
+--- /dev/null
++++ b/src/modules/beauty/deposits/beauty-deposit-policy.spec.ts
+@@ -0,0 +1,58 @@
++import {
++  blocksSlot,
++  cancellationOutcome,
++  cancellationTermsText,
++  depositAmountFor,
++  normalizeDepositPolicy,
++} from './beauty-deposit-policy';
++
++describe('beauty deposit policy', () => {
++  const now = new Date('2027-01-10T09:00:00Z');
++  const paid = (startAt: string, terms = { freeCancelHours: 24, lateCancelFeePercent: 100 }) => ({
++    depositStatus: 'paid', depositPaidAmount: 300, startAt, depositTerms: terms,
++  });
++
++  it('asks no deposit when switched off, fixed or percent of price otherwise, service override wins', () => {
++    const off = normalizeDepositPolicy({ enabled: false, fixedAmount: 300 });
++    expect(depositAmountFor(off, { price: 1000 })).toBe(0);
++    const fixed = normalizeDepositPolicy({ enabled: true, mode: 'fixed', fixedAmount: 300 });
++    expect(depositAmountFor(fixed, { price: 1000 })).toBe(300);
++    const percent = normalizeDepositPolicy({ enabled: true, mode: 'percent', percent: 25 });
++    expect(depositAmountFor(percent, { price: 1250 })).toBe(312.5);
++    expect(depositAmountFor(percent, { price: null })).toBe(0);
++    expect(depositAmountFor(fixed, { price: 1000, depositAmount: 0 })).toBe(0);
++    expect(depositAmountFor(fixed, { price: 1000, depositAmount: 150 })).toBe(150);
++  });
++
++  it('clamps stored values into safe ranges', () => {
++    const policy = normalizeDepositPolicy({ enabled: true, holdMinutes: 1, lateCancelFeePercent: 250, freeCancelHours: -5 });
++    expect(policy).toMatchObject({ holdMinutes: 10, lateCancelFeePercent: 100, freeCancelHours: 0 });
++  });
++
++  it('releases the slot of an unpaid hold after its time plus grace', () => {
++    const hold = { status: 'awaiting_deposit', depositDueAt: '2027-01-10T08:50:00Z' };
++    expect(blocksSlot(hold, now)).toBe(true);
++    expect(blocksSlot(hold, new Date('2027-01-10T09:06:00Z'))).toBe(false);
++    expect(blocksSlot({ status: 'cancelled' }, now)).toBe(false);
++    expect(blocksSlot({ status: 'confirmed' }, now)).toBe(true);
++  });
++
++  it('refunds an early cancellation and keeps the fee on late cancellation or no-show', () => {
++    expect(cancellationOutcome(paid('2027-01-12T09:00:00Z'), 'cancelled', now)).toEqual({
++      depositStatus: 'refund_due', feeAmount: 0, refundAmount: 300, late: false,
++    });
++    expect(cancellationOutcome(paid('2027-01-10T15:00:00Z'), 'cancelled', now)).toEqual({
++      depositStatus: 'forfeited', feeAmount: 300, refundAmount: 0, late: true,
++    });
++    expect(cancellationOutcome(paid('2027-01-12T09:00:00Z', { freeCancelHours: 24, lateCancelFeePercent: 50 }), 'no_show', now)).toEqual({
++      depositStatus: 'partially_forfeited', feeAmount: 150, refundAmount: 150, late: true,
++    });
++    expect(cancellationOutcome(paid('2027-01-10T15:00:00Z'), 'cancelled', now, true)?.depositStatus).toBe('refund_due');
++    expect(cancellationOutcome({ depositStatus: 'awaiting', depositAmount: 300 }, 'cancelled', now)).toBeNull();
++  });
++
++  it('describes the terms for customers', () => {
++    expect(cancellationTermsText({ freeCancelHours: 24, lateCancelFeePercent: 100 })).toContain('24 saat');
++    expect(cancellationTermsText({ freeCancelHours: 24, lateCancelFeePercent: 0 })).toBe('İptal ederseniz kaporanız iade edilir.');
++  });
++});
+diff --git a/src/modules/beauty/deposits/beauty-deposit-policy.ts b/src/modules/beauty/deposits/beauty-deposit-policy.ts
+new file mode 100644
+index 0000000..a7e5fcf
+--- /dev/null
++++ b/src/modules/beauty/deposits/beauty-deposit-policy.ts
+@@ -0,0 +1,166 @@
++/**
++ * Online deposit (kapora) and cancellation fee rules for beauty salons. Pure functions, so the
++ * booking flow, the panel status change and the hourly job all decide the same way.
++ *
++ * Policy lives on the branch document (`depositPolicy`). A service may override the amount with
++ * its own `depositAmount` (TL). The deposit is taken by card on the salon's own iyzico account;
++ * the appointment waits as `awaiting_deposit` until it is paid, then becomes `confirmed`.
++ *
++ * Cancellation: cancelled at least `freeCancelHours` before the start, the deposit is refundable
++ * (`refund_due`, staff refunds from the iyzico panel). Later cancellation or no-show keeps
++ * `lateCancelFeePercent` % of the deposit as the cancellation fee; the rest is refundable.
++ */
++
++export interface BeautyDepositPolicy {
++  enabled: boolean;
++  /** `fixed`: `fixedAmount` TL; `percent`: `percent` % of the service price. */
++  mode: 'fixed' | 'percent';
++  fixedAmount: number;
++  percent: number;
++  /** Minutes a booked slot is held for payment before it is released. */
++  holdMinutes: number;
++  /** Free cancellation until this many hours before the appointment. */
++  freeCancelHours: number;
++  /** Share of the deposit kept on late cancellation / no-show (0-100). */
++  lateCancelFeePercent: number;
++  /** Shown to the customer on the booking page and the payment page. */
++  note: string;
++}
++
++export type DepositStatus =
++  | 'awaiting'
++  | 'paid'
++  | 'expired'
++  | 'refund_due'
++  | 'refunded'
++  | 'forfeited'
++  | 'partially_forfeited'
++  | 'applied';
++
++export const DEFAULT_DEPOSIT_POLICY: BeautyDepositPolicy = {
++  enabled: false,
++  mode: 'fixed',
++  fixedAmount: 250,
++  percent: 20,
++  holdMinutes: 30,
++  freeCancelHours: 24,
++  lateCancelFeePercent: 100,
++  note: '',
++};
++
++/** Extra minutes an expired hold still blocks the slot (an iyzico page may be paid a bit late). */
++export const HOLD_GRACE_MINUTES = 15;
++
++function clamp(value: unknown, min: number, max: number, fallback: number): number {
++  const n = Number(value);
++  if (!Number.isFinite(n)) return fallback;
++  return Math.min(max, Math.max(min, n));
++}
++
++export function normalizeDepositPolicy(raw: unknown): BeautyDepositPolicy {
++  const source = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
++  const d = DEFAULT_DEPOSIT_POLICY;
++  return {
++    enabled: source['enabled'] === true,
++    mode: source['mode'] === 'percent' ? 'percent' : 'fixed',
++    fixedAmount: Math.round(clamp(source['fixedAmount'], 0, 100_000, d.fixedAmount) * 100) / 100,
++    percent: clamp(source['percent'], 1, 100, d.percent),
++    holdMinutes: Math.round(clamp(source['holdMinutes'], 10, 24 * 60, d.holdMinutes)),
++    freeCancelHours: Math.round(clamp(source['freeCancelHours'], 0, 24 * 14, d.freeCancelHours)),
++    lateCancelFeePercent: Math.round(clamp(source['lateCancelFeePercent'], 0, 100, d.lateCancelFeePercent)),
++    note: typeof source['note'] === 'string' ? source['note'].trim().slice(0, 500) : '',
++  };
++}
++
++/** Deposit in TL for one service, or 0 when none is asked. */
++export function depositAmountFor(
++  policy: BeautyDepositPolicy,
++  service: { price?: unknown; depositAmount?: unknown },
++): number {
++  if (!policy.enabled) return 0;
++  const override = Number(service.depositAmount);
++  if (service.depositAmount !== undefined && service.depositAmount !== null && service.depositAmount !== '' && Number.isFinite(override)) {
++    return Math.max(0, Math.round(override * 100) / 100);
++  }
++  if (policy.mode === 'percent') {
++    const price = Number(service.price);
++    if (!Number.isFinite(price) || price <= 0) return 0;
++    return Math.round(price * policy.percent) / 100;
++  }
++  return policy.fixedAmount;
++}
++
++/** Whether an appointment still occupies its slot (deleted, cancelled and expired holds do not). */
++export function blocksSlot(appt: Record<string, unknown>, now = new Date()): boolean {
++  if (appt['deletedAt']) return false;
++  const status = String(appt['status'] ?? '');
++  if (status === 'cancelled' || status === 'deposit_expired') return false;
++  if (status === 'awaiting_deposit') {
++    const due = Date.parse(String(appt['depositDueAt'] ?? ''));
++    if (Number.isFinite(due) && due + HOLD_GRACE_MINUTES * 60_000 < now.getTime()) return false;
++  }
++  return true;
++}
++
++export interface CancellationOutcome {
++  depositStatus: DepositStatus;
++  /** TL kept as the cancellation fee. */
++  feeAmount: number;
++  /** TL to give back to the customer. */
++  refundAmount: number;
++  /** Late (inside the free cancellation window) or no-show. */
++  late: boolean;
++}
++
++/**
++ * What happens to a paid deposit when the appointment is cancelled or marked no-show.
++ * Returns null when there is no paid deposit to settle.
++ */
++export function cancellationOutcome(
++  appt: Record<string, unknown>,
++  kind: 'cancelled' | 'no_show',
++  now = new Date(),
++  /** Staff may waive the fee (e.g. the salon cancelled). */
++  waive = false,
++): CancellationOutcome | null {
++  if (appt['depositStatus'] !== 'paid') return null;
++  const deposit = Number(appt['depositPaidAmount'] ?? appt['depositAmount'] ?? 0);
++  if (!Number.isFinite(deposit) || deposit <= 0) return null;
++  const terms = appt['depositTerms'] && typeof appt['depositTerms'] === 'object'
++    ? (appt['depositTerms'] as Record<string, unknown>)
++    : {};
++  const freeHours = clamp(terms['freeCancelHours'], 0, 24 * 14, DEFAULT_DEPOSIT_POLICY.freeCancelHours);
++  const feePercent = clamp(terms['lateCancelFeePercent'], 0, 100, DEFAULT_DEPOSIT_POLICY.lateCancelFeePercent);
++  const start = Date.parse(String(appt['startAt'] ?? ''));
++  const late = kind === 'no_show' || (Number.isFinite(start) && start - now.getTime() < freeHours * 3_600_000);
++  if (!late || waive || feePercent === 0) {
++    return { depositStatus: 'refund_due', feeAmount: 0, refundAmount: deposit, late };
++  }
++  const feeAmount = Math.round(deposit * feePercent) / 100;
++  const refundAmount = Math.round((deposit - feeAmount) * 100) / 100;
++  return {
++    depositStatus: refundAmount > 0 ? 'partially_forfeited' : 'forfeited',
++    feeAmount,
++    refundAmount,
++    late,
++  };
++}
++
++/** Fields written to the appointment when it is cancelled / no-show with a paid deposit. */
++export function cancellationPatch(outcome: CancellationOutcome, at: string): Record<string, unknown> {
++  return {
++    depositStatus: outcome.depositStatus,
++    cancellationFeeAmount: outcome.feeAmount,
++    depositRefundAmount: outcome.refundAmount,
++    depositSettledAt: at,
++  };
++}
++
++/** Customer-facing summary of the cancellation terms, in Turkish. */
++export function cancellationTermsText(policy: Pick<BeautyDepositPolicy, 'freeCancelHours' | 'lateCancelFeePercent'>): string {
++  const fee = policy.lateCancelFeePercent;
++  if (fee === 0) return 'İptal ederseniz kaporanız iade edilir.';
++  const share = fee === 100 ? 'kaporanın tamamı' : `kaporanın %${fee}'i`;
++  if (policy.freeCancelHours === 0) return `Randevuya gelinmezse ${share} iptal ücreti olarak kesilir.`;
++  return `Randevudan ${policy.freeCancelHours} saat öncesine kadar ücretsiz iptal edebilirsiniz; daha geç iptalde veya randevuya gelinmezse ${share} iptal ücreti olarak kesilir.`;
++}
+diff --git a/src/modules/beauty/deposits/beauty-online-payments.controller.ts b/src/modules/beauty/deposits/beauty-online-payments.controller.ts
+new file mode 100644
+index 0000000..c23988e
+--- /dev/null
++++ b/src/modules/beauty/deposits/beauty-online-payments.controller.ts
+@@ -0,0 +1,82 @@
++import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
++import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
++import { Throttle } from '@nestjs/throttler';
++import type { Request } from 'express';
++import { RequireModule } from '../../../shared/authorization/module.decorator';
++import { ClientThrottlerGuard } from '../../../shared/http/client-throttler.guard';
++import { SaveGymPaymentCredentialsDto, TestGymPaymentCredentialsDto } from '../../payments/payments.dto';
++import { BeautyGuards } from '../shared/beauty-guards';
++import {
++  BeautyDepositPolicyDto,
++  BeautyDepositSettleDto,
++  BeautyLinkSmsDto,
++  CreateBeautyPaymentLinkDto,
++} from './beauty-online-payments.dto';
++import { BeautyOnlinePaymentsService } from './beauty-online-payments.service';
++
++/** Panel: iyzico keys, deposit policy, payment links. Registered before `beauty/:resource`. */
++@ApiTags('beauty-online-payments')
++@ApiBearerAuth()
++@RequireModule('beauty')
++@UseGuards(...BeautyGuards)
++@Controller('beauty/online-payments')
++export class BeautyOnlinePaymentsController {
++  constructor(private readonly service: BeautyOnlinePaymentsService) {}
++
++  @Get('keys') @ApiOperation({ summary: 'Salon iyzico anahtarları (maskeli)' })
++  keys() { return this.service.keysView(); }
++
++  @Put('keys') saveKeys(@Body() dto: SaveGymPaymentCredentialsDto) { return this.service.saveKeys(dto); }
++
++  @Post('keys/test') @HttpCode(200)
++  testKeys(@Body() dto: TestGymPaymentCredentialsDto) { return this.service.testKeys(dto); }
++
++  @Delete('keys') removeKeys() { return this.service.removeKeys(); }
++
++  @Get('policy') @ApiOperation({ summary: 'Şubenin kapora ve iptal ücreti kuralları' })
++  policy(@Query('branchId') branchId: string) { return this.service.getPolicy(branchId); }
++
++  @Put('policy') savePolicy(@Body() dto: BeautyDepositPolicyDto) { return this.service.savePolicy(dto); }
++
++  @Get('links') links(@Query('branchId') branchId?: string) { return this.service.listLinks(branchId); }
++
++  @Post('links') @ApiOperation({ summary: 'Gerçek ödeme bağlantısı oluşturur (/pay/<kod>)' })
++  createLink(@Body() dto: CreateBeautyPaymentLinkDto) { return this.service.createLink(dto); }
++
++  @Post('links/:id/cancel') @HttpCode(200)
++  cancelLink(@Param('id') id: string) { return this.service.cancelLink(id); }
++
++  @Post('links/:id/send-sms') @HttpCode(200)
++  sendSms(@Param('id') id: string, @Body() dto: BeautyLinkSmsDto, @Req() request: Request) {
++    return this.service.sendLinkSms(id, dto.origin ?? request.header('origin'));
++  }
++
++  @Post('appointments/:id/deposit') @HttpCode(200)
++  @ApiOperation({ summary: 'Kaporayı iade edildi / hizmete sayıldı olarak kapatır' })
++  settle(@Param('id') id: string, @Body() dto: BeautyDepositSettleDto) {
++    return this.service.settleDeposit(id, dto.depositStatus);
++  }
++}
++
++/** Customer payment page `/pay/<code>`: no login, the code is the access key. */
++@ApiTags('beauty-public-pay')
++@UseGuards(ClientThrottlerGuard)
++@Throttle({ default: { limit: 60, ttl: 60_000 } })
++@Controller('beauty/public/pay/:code')
++export class BeautyPublicPayController {
++  constructor(private readonly service: BeautyOnlinePaymentsService) {}
++
++  @Get() view(@Param('code') code: string) { return this.service.publicView(code); }
++
++  @Post('checkout') @HttpCode(200)
++  @Throttle({ default: { limit: 10, ttl: 600_000 } })
++  @ApiOperation({ summary: 'iyzico 3D Secure ödeme sayfası açar; tutar sunucudaki bağlantıdan gelir' })
++  checkout(@Param('code') code: string, @Req() request: Request) {
++    return this.service.publicCheckout(code, request.header('cf-connecting-ip') ?? request.ip ?? '127.0.0.1', request.header('origin'));
++  }
++
++  @Get('sessions/:sessionId')
++  session(@Param('code') code: string, @Param('sessionId') sessionId: string) {
++    return this.service.publicSession(code, sessionId);
++  }
++}
+diff --git a/src/modules/beauty/deposits/beauty-online-payments.dto.ts b/src/modules/beauty/deposits/beauty-online-payments.dto.ts
+new file mode 100644
+index 0000000..8de85c7
+--- /dev/null
++++ b/src/modules/beauty/deposits/beauty-online-payments.dto.ts
+@@ -0,0 +1,46 @@
++import { ApiPropertyOptional } from '@nestjs/swagger';
++import {
++  IsBoolean,
++  IsIn,
++  IsNumber,
++  IsOptional,
++  IsString,
++  Max,
++  MaxLength,
++  Min,
++} from 'class-validator';
++
++export class BeautyDepositPolicyDto {
++  @IsString() branchId!: string;
++  @IsBoolean() enabled!: boolean;
++  @IsIn(['fixed', 'percent']) mode!: 'fixed' | 'percent';
++  @IsNumber() @Min(0) @Max(100_000) fixedAmount!: number;
++  @IsNumber() @Min(1) @Max(100) percent!: number;
++  @IsNumber() @Min(10) @Max(1440) holdMinutes!: number;
++  @IsNumber() @Min(0) @Max(336) freeCancelHours!: number;
++  @IsNumber() @Min(0) @Max(100) lateCancelFeePercent!: number;
++  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) note?: string;
++}
++
++export class CreateBeautyPaymentLinkDto {
++  @IsString() branchId!: string;
++  @IsOptional() @IsString() customerId?: string;
++  @IsString() @MaxLength(120) customerName!: string;
++  @IsString() @MaxLength(30) customerPhone!: string;
++  @IsOptional() @IsString() @MaxLength(160) customerEmail?: string;
++  @IsNumber() @Min(1) @Max(500_000) amount!: number;
++  @IsIn(['deposit', 'package_installment', 'service_checkout', 'wallet_topup', 'custom']) paymentType!: string;
++  @IsString() @MaxLength(120) title!: string;
++  @IsOptional() @IsString() @MaxLength(500) description?: string;
++  @IsNumber() @Min(1) @Max(24 * 30) expiresInHours!: number;
++  @IsOptional() @IsString() appointmentId?: string;
++}
++
++export class BeautyLinkSmsDto {
++  /** Panel origin, so the SMS link opens the same site (e.g. https://beauty.odivon.com). */
++  @IsOptional() @IsString() @MaxLength(200) origin?: string;
++}
++
++export class BeautyDepositSettleDto {
++  @IsIn(['refunded', 'applied']) depositStatus!: 'refunded' | 'applied';
++}
+diff --git a/src/modules/beauty/deposits/beauty-online-payments.service.ts b/src/modules/beauty/deposits/beauty-online-payments.service.ts
+new file mode 100644
+index 0000000..63843ac
+--- /dev/null
++++ b/src/modules/beauty/deposits/beauty-online-payments.service.ts
+@@ -0,0 +1,441 @@
++import { randomInt } from 'crypto';
++import {
++  BadRequestException,
++  ForbiddenException,
++  Injectable,
++  Logger,
++  NotFoundException,
++  OnModuleInit,
++  PreconditionFailedException,
++} from '@nestjs/common';
++import { ROOT_COLLECTION } from '../../../shared/firebase/firestore-path';
++import { createBaseFields, isDeleted, touchBaseFields } from '../../../shared/firestore/base-document';
++import { TenantContext } from '../../../shared/tenancy/tenant.context';
++import { GymPaymentCredentialsService } from '../../payments/gym-payment-credentials.service';
++import { PaymentsService } from '../../payments/payments.service';
++import { SaveGymPaymentCredentialsDto, TestGymPaymentCredentialsDto } from '../../payments/payments.dto';
++import { TenantService } from '../../tenant/tenant.service';
++import { BeautyDoc, BeautyStore } from '../shared/beauty-store';
++import { BeautyAppointmentNotifierService } from '../sms/beauty-appointment-notifier.service';
++import { BeautySmsService } from '../sms/beauty-sms.service';
++import {
++  BeautyDepositPolicy,
++  HOLD_GRACE_MINUTES,
++  cancellationTermsText,
++  normalizeDepositPolicy,
++} from './beauty-deposit-policy';
++import { BeautyDepositPolicyDto, CreateBeautyPaymentLinkDto } from './beauty-online-payments.dto';
++
++/** Root index `/beautyPayLinks/{code}` → tenant and link id, for the public `/pay/<code>` page. */
++export const PAY_LINK_INDEX = 'beautyPayLinks';
++const LINKS = 'beautyPaymentLinks';
++const APPOINTMENTS = 'beautyAppointments';
++const SYSTEM_USER = 'system:beauty-deposits';
++const DEFAULT_PANEL_ORIGIN = 'https://beauty.odivon.com';
++/** No 0/O, 1/I/L: codes are read aloud and typed from SMS. */
++const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
++
++export function payLinkCode(): string {
++  return Array.from({ length: 10 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
++}
++
++export interface NewPaymentLink {
++  branchId: string;
++  customerId?: string | null;
++  customerName: string;
++  customerPhone: string;
++  customerEmail?: string | null;
++  amount: number;
++  paymentType: string;
++  title: string;
++  description?: string | null;
++  expiresAt: string;
++  appointmentId?: string | null;
++  appointmentServiceName?: string | null;
++  appointmentDate?: string | null;
++}
++
++function str(value: unknown): string {
++  return typeof value === 'string' ? value : value === undefined || value === null ? '' : String(value);
++}
++
++/** Pending links past their expiry are shown (and paid) as expired. */
++function effectiveStatus(link: Record<string, unknown>, now = Date.now()): string {
++  const status = str(link['status']) || 'pending';
++  if ((status === 'pending' || status === 'viewed') && link['expiresAt'] && Date.parse(str(link['expiresAt'])) < now) return 'expired';
++  return status;
++}
++
++/**
++ * Online card payments for beauty salons: the salon's own iyzico keys, the deposit (kapora) and
++ * cancellation policy per branch, real payment links (`/pay/<code>`) and the deposit hold of
++ * online bookings. The money goes to the salon's iyzico merchant account.
++ */
++@Injectable()
++export class BeautyOnlinePaymentsService implements OnModuleInit {
++  private readonly logger = new Logger(BeautyOnlinePaymentsService.name);
++
++  constructor(
++    private readonly store: BeautyStore,
++    private readonly context: TenantContext,
++    private readonly payments: PaymentsService,
++    private readonly credentials: GymPaymentCredentialsService,
++    private readonly sms: BeautySmsService,
++    private readonly notifier: BeautyAppointmentNotifierService,
++    private readonly tenants: TenantService,
++  ) {}
++
++  onModuleInit() {
++    this.payments.onBeautyLinkPaid((tenantId, linkId) => this.afterPaid(tenantId, linkId));
++  }
++
++  // ---------- iyzico keys (owner / admin) ----------
++
++  private assertKeysRole() {
++    const role = this.store.actor().role;
++    if (role !== 'owner' && role !== 'admin') {
++      throw new ForbiddenException('Ödeme anahtarlarını yalnız salon sahibi veya yönetici değiştirebilir.');
++    }
++  }
++
++  keysView() {
++    this.store.assertPermission('payment-links', 'view');
++    return this.credentials.view();
++  }
++
++  saveKeys(dto: SaveGymPaymentCredentialsDto) {
++    this.assertKeysRole();
++    return this.credentials.save(dto);
++  }
++
++  testKeys(dto: TestGymPaymentCredentialsDto) {
++    this.assertKeysRole();
++    return this.credentials.test(dto);
++  }
++
++  removeKeys() {
++    this.assertKeysRole();
++    return this.credentials.remove();
++  }
++
++  cardPaymentsReady(tenantId = this.store.tenantId()): Promise<boolean> {
++    return this.credentials.isAvailable(tenantId).catch(() => false);
++  }
++
++  // ---------- Deposit / cancellation policy (per branch) ----------
++
++  async policyFor(branchId: string): Promise<BeautyDepositPolicy> {
++    const snap = await this.store.doc('beautyBranches', branchId).get();
++    if (!snap.exists || isDeleted(snap.data() as BeautyDoc)) return normalizeDepositPolicy(undefined);
++    return normalizeDepositPolicy(snap.data()?.['depositPolicy']);
++  }
++
++  async getPolicy(branchId: string) {
++    this.store.assertPermission('payment-links', 'view');
++    if (!branchId) throw new BadRequestException('branchId zorunludur.');
++    const [policy, ready] = await Promise.all([this.policyFor(branchId), this.cardPaymentsReady()]);
++    return { branchId, policy, cardPaymentsReady: ready, termsText: cancellationTermsText(policy) };
++  }
++
++  async savePolicy(dto: BeautyDepositPolicyDto) {
++    this.store.assertPermission('payment-links', 'update');
++    const ref = this.store.doc('beautyBranches', dto.branchId);
++    const snap = await ref.get();
++    if (!snap.exists || isDeleted(snap.data() as BeautyDoc)) throw new NotFoundException('Şube bulunamadı.');
++    const policy = normalizeDepositPolicy(dto);
++    const ready = await this.cardPaymentsReady();
++    if (policy.enabled && !ready) {
++      throw new PreconditionFailedException('Online kapora için önce iyzico anahtarlarınızı kaydedip açın.');
++    }
++    await ref.update({ depositPolicy: policy, ...touchBaseFields(this.store.actor().userId) });
++    return { branchId: dto.branchId, policy, cardPaymentsReady: ready, termsText: cancellationTermsText(policy) };
++  }
++
++  // ---------- Payment links (panel) ----------
++
++  async listLinks(branchId?: string) {
++    this.store.assertPermission('payment-links', 'view');
++    // Equality filter only (no composite index); newest first in memory.
++    const base = this.store.collection(LINKS);
++    const snap = await (branchId ? base.where('branchId', '==', branchId) : base).limit(300).get();
++    const now = Date.now();
++    return snap.docs
++      .map((doc) => ({ id: doc.id, ...doc.data() }) as BeautyDoc)
++      .filter((row) => !isDeleted(row))
++      .map((row) => ({ ...row, status: effectiveStatus(row, now) }))
++      .sort((a, b) => str(b['createdAt']).localeCompare(str(a['createdAt'])));
++  }
++
++  async createLink(dto: CreateBeautyPaymentLinkDto) {
++    this.store.assertPermission('payment-links', 'create');
++    if (!(await this.cardPaymentsReady())) {
++      throw new PreconditionFailedException('Kartla ödeme almak için önce iyzico anahtarlarınızı kaydedip açın.');
++    }
++    let appointment: Record<string, unknown> | null = null;
++    if (dto.appointmentId) {
++      const snap = await this.store.doc(APPOINTMENTS, dto.appointmentId).get();
++      if (!snap.exists || isDeleted(snap.data() as BeautyDoc)) throw new NotFoundException('Randevu bulunamadı.');
++      appointment = snap.data() ?? null;
++    }
++    const expiresAt = new Date(Date.now() + dto.expiresInHours * 3_600_000).toISOString();
++    return this.createLinkDoc(
++      {
++        branchId: dto.branchId,
++        customerId: dto.customerId ?? null,
++        customerName: dto.customerName.trim(),
++        customerPhone: dto.customerPhone.trim(),
++        customerEmail: dto.customerEmail?.trim() || null,
++        amount: Math.round(dto.amount * 100) / 100,
++        paymentType: dto.paymentType,
++        title: dto.title.trim(),
++        description: dto.description?.trim() || null,
++        expiresAt,
++        appointmentId: dto.appointmentId ?? null,
++        appointmentServiceName: appointment ? str(appointment['serviceName']) || null : null,
++        appointmentDate: appointment ? str(appointment['startAt']) || null : null,
++      },
++      this.store.actor().userId,
++    );
++  }
++
++  /** Writes the link and its public code index together. Used by the panel and online booking. */
++  async createLinkDoc(input: NewPaymentLink, actorId: string) {
++    const tenantId = this.store.tenantId();
++    const ref = this.store.newDoc(LINKS);
++    let code = payLinkCode();
++    for (let attempt = 0; attempt < 3; attempt++) {
++      const taken = await this.store.db.collection(PAY_LINK_INDEX).doc(code).get();
++      if (!taken.exists) break;
++      code = payLinkCode();
++    }
++    const document = {
++      ...createBaseFields(ref.id, actorId),
++      ...input,
++      linkCode: code,
++      shortUrl: `/pay/${code}`,
++      status: 'pending',
++    };
++    const batch = this.store.db.batch();
++    batch.set(ref, document);
++    batch.set(this.store.db.collection(PAY_LINK_INDEX).doc(code), {
++      code,
++      tenantId,
++      linkId: ref.id,
++      module: 'beauty',
++      createdAt: document.createdAt,
++    });
++    await batch.commit();
++    return document;
++  }
++
++  async cancelLink(id: string) {
++    const link = await this.store.get('payment-links', id);
++    this.store.assertPermission('payment-links', 'update');
++    if (str(link['status']) === 'paid') throw new PreconditionFailedException('Ödenmiş bağlantı iptal edilemez.');
++    return this.store.update('payment-links', id, { status: 'cancelled', cancelledAt: new Date().toISOString() });
++  }
++
++  async sendLinkSms(id: string, origin?: string) {
++    const link = await this.store.get('payment-links', id);
++    this.store.assertPermission('sms-logs', 'create');
++    if (effectiveStatus(link) !== 'pending' && effectiveStatus(link) !== 'viewed') {
++      throw new PreconditionFailedException('Yalnız ödenmemiş ve süresi dolmamış bağlantılar gönderilebilir.');
++    }
++    const base = origin && /^https:\/\/[a-z0-9.-]+$/i.test(origin) ? origin : (process.env.BEAUTY_PANEL_ORIGIN ?? DEFAULT_PANEL_ORIGIN);
++    const tenant = await this.tenants.getById(this.store.tenantId()).catch(() => null);
++    const amount = Number(link['amount'] ?? 0).toLocaleString('tr-TR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
++    const text = `Sayın ${str(link['customerName'])}, ${tenant?.name ?? 'salonumuz'} "${str(link['title'])}" için ${amount} TL güvenli ödeme bağlantınız: ${base}${str(link['shortUrl'])}`;
++    const result = await this.sms.send({
++      phone: str(link['customerPhone']),
++      text,
++      recipientName: str(link['customerName']),
++      templateKey: 'payment_link',
++      templateTitle: 'Ödeme Bağlantısı',
++      branchId: str(link['branchId']) || null,
++      customerId: str(link['customerId']) || null,
++      appointmentId: str(link['appointmentId']) || null,
++      createdBy: this.store.actor().userId,
++    });
++    if (result.ok) await this.store.update('payment-links', id, { lastSentAt: new Date().toISOString() });
++    return { ok: result.ok, error: result.error ?? null };
++  }
++
++  /** Staff closes a settled deposit: refunded to the card, or counted towards the service. */
++  async settleDeposit(appointmentId: string, depositStatus: 'refunded' | 'applied') {
++    const appt = await this.store.get('appointments', appointmentId);
++    this.store.assertPermission('payment-links', 'update');
++    const current = str(appt['depositStatus']);
++    const allowed = depositStatus === 'refunded'
++      ? ['refund_due', 'partially_forfeited', 'paid']
++      : ['paid', 'refund_due'];
++    if (!allowed.includes(current)) throw new PreconditionFailedException('Kapora bu duruma alınamaz.');
++    return this.store.update('appointments', appointmentId, {
++      depositStatus: depositStatus === 'refunded' && current === 'partially_forfeited' ? 'partially_forfeited' : depositStatus,
++      ...(depositStatus === 'refunded' ? { depositRefundedAt: new Date().toISOString() } : { depositAppliedAt: new Date().toISOString() }),
++    });
++  }
++
++  // ---------- Public /pay/<code> ----------
++
++  private async withLink<T>(code: string, fn: (link: BeautyDoc, tenantId: string) => Promise<T>): Promise<T> {
++    const clean = code.trim().toUpperCase();
++    if (!/^[A-Z0-9]{6,20}$/.test(clean)) throw new NotFoundException('Ödeme bağlantısı bulunamadı.');
++    const index = await this.store.db.collection(PAY_LINK_INDEX).doc(clean).get();
++    const tenantId = str(index.data()?.['tenantId']);
++    const linkId = str(index.data()?.['linkId']);
++    if (!index.exists || !tenantId || !linkId) throw new NotFoundException('Ödeme bağlantısı bulunamadı.');
++    return this.context.run(
++      { tenantId, userId: 'public-payment', role: 'user', modules: ['beauty'], email: '' },
++      async () => {
++        const snap = await this.store.doc(LINKS, linkId).get();
++        if (!snap.exists || isDeleted(snap.data() as BeautyDoc)) throw new NotFoundException('Ödeme bağlantısı bulunamadı.');
++        return fn({ id: snap.id, ...(snap.data() as Record<string, unknown>) }, tenantId);
++      },
++    );
++  }
++
++  async publicView(code: string) {
++    return this.withLink(code, async (link, tenantId) => {
++      const [tenant, branchSnap, ready] = await Promise.all([
++        this.tenants.getById(tenantId).catch(() => null),
++        str(link['branchId']) ? this.store.doc('beautyBranches', str(link['branchId'])).get() : Promise.resolve(null),
++        this.cardPaymentsReady(tenantId),
++      ]);
++      const branch = branchSnap?.exists ? (branchSnap.data() as Record<string, unknown>) : {};
++      let appointment: Record<string, unknown> | null = null;
++      let terms: string | null = null;
++      if (str(link['appointmentId'])) {
++        const apptSnap = await this.store.doc(APPOINTMENTS, str(link['appointmentId'])).get();
++        const appt = apptSnap.exists ? (apptSnap.data() as Record<string, unknown>) : null;
++        if (appt && !isDeleted(appt as BeautyDoc)) {
++          appointment = {
++            serviceName: str(appt['serviceName']),
++            staffName: str(appt['staffName']),
++            startAt: str(appt['startAt']),
++            status: str(appt['status']),
++          };
++          const t = appt['depositTerms'] as Record<string, unknown> | undefined;
++          if (t) terms = cancellationTermsText(normalizeDepositPolicy({ ...t, enabled: true }));
++        }
++      }
++      const status = effectiveStatus(link);
++      if (status === 'pending') {
++        await this.store.doc(LINKS, link.id).update({ status: 'viewed', viewedAt: new Date().toISOString() }).catch(() => undefined);
++      }
++      const name = str(link['customerName']).trim();
++      return {
++        code: str(link['linkCode']),
++        title: str(link['title']),
++        description: str(link['description']),
++        amount: Number(link['amount'] ?? 0),
++        paymentType: str(link['paymentType']),
++        status: status === 'viewed' ? 'pending' : status,
++        expiresAt: str(link['expiresAt']),
++        paidAt: str(link['paidAt']) || null,
++        transactionId: str(link['transactionId']) || null,
++        // Only the first name and initial: the code is shareable.
++        customerName: name ? `${name.split(/\s+/)[0]} ${name.split(/\s+/).slice(1).map((p) => `${p[0] ?? ''}.`).join(' ')}`.trim() : '',
++        businessName: tenant?.name ?? 'Güzellik Merkezi',
++        logoUrl: str(branch['logoUrl']) || tenant?.logoUrl || null,
++        branchName: str(branch['name']),
++        branchPhone: str(branch['phone']),
++        appointment,
++        cancellationTerms: terms,
++        cardPaymentsReady: ready,
++      };
++    });
++  }
++
++  async publicCheckout(code: string, ip: string, origin?: string) {
++    return this.withLink(code, async (link) => {
++      const status = effectiveStatus(link);
++      if (status === 'paid') throw new PreconditionFailedException('Bu ödeme zaten yapıldı.');
++      if (status !== 'pending' && status !== 'viewed') throw new PreconditionFailedException('Bu ödeme bağlantısı artık geçerli değil.');
++      if (str(link['appointmentId'])) {
++        const appt = (await this.store.doc(APPOINTMENTS, str(link['appointmentId'])).get()).data();
++        if (appt && str(appt['status']) === 'cancelled') throw new PreconditionFailedException('Randevu iptal edildiği için ödeme alınamıyor.');
++      }
++      const session = await this.payments.createBeautyLinkCheckout({
++        linkId: link.id,
++        buyer: { name: str(link['customerName']), phone: str(link['customerPhone']), email: str(link['customerEmail']) },
++        ip,
++        origin,
++        returnPath: `/pay/${str(link['linkCode'])}`,
++      });
++      return { id: session.id, status: session.status, paymentPageUrl: session.paymentPageUrl, mode: session.mode ?? null };
++    });
++  }
++
++  async publicSession(code: string, sessionId: string) {
++    return this.withLink(code, async (link) => {
++      const session = await this.payments.reconcileBeautyLink(sessionId);
++      if (session.linkId !== link.id) throw new NotFoundException('Ödeme bulunamadı.');
++      return session;
++    });
++  }
++
++  // ---------- After payment / hourly expiry ----------
++
++  /** Confirmation SMS once a deposit is paid (online bookings skip it until then). */
++  private async afterPaid(tenantId: string, linkId: string) {
++    await this.context.run(
++      { tenantId, userId: SYSTEM_USER, role: 'owner', modules: ['beauty'], email: '' },
++      async () => {
++        const link = (await this.store.doc(LINKS, linkId).get()).data();
++        const appointmentId = str(link?.['appointmentId']);
++        if (!appointmentId) return;
++        const snap = await this.store.doc(APPOINTMENTS, appointmentId).get();
++        const appt = snap.data();
++        if (!appt || str(appt['status']) !== 'confirmed' || appt['depositConfirmationSent']) return;
++        await this.store.doc(APPOINTMENTS, appointmentId).update({ depositConfirmationSent: true });
++        await this.notifier.sendConfirmation({ ...appt, id: appointmentId });
++      },
++    ).catch((error: unknown) => this.logger.warn(`Beauty deposit confirmation failed: ${(error as Error).message}`));
++  }
++
++  /** Hourly: unpaid holds past their time release the slot (`deposit_expired`). */
++  async expireHoldsAllTenants(now = new Date()): Promise<number> {
++    const tenants = await this.store.db
++      .collection(ROOT_COLLECTION.tenants)
++      .where('modules', 'array-contains', 'beauty')
++      .get();
++    let expired = 0;
++    for (const tenant of tenants.docs) {
++      try {
++        expired += await this.context.run(
++          { tenantId: tenant.id, userId: SYSTEM_USER, role: 'owner', modules: ['beauty'], email: '' },
++          () => this.expireHolds(now),
++        );
++      } catch (error) {
++        this.logger.warn(`Beauty deposit expiry failed for ${tenant.id}: ${(error as Error).message}`);
++      }
++    }
++    return expired;
++  }
++
++  async expireHolds(now = new Date()): Promise<number> {
++    const snap = await this.store.collection(APPOINTMENTS).where('status', '==', 'awaiting_deposit').limit(200).get();
++    let count = 0;
++    for (const doc of snap.docs) {
++      const data = doc.data();
++      const due = Date.parse(str(data['depositDueAt']));
++      if (!Number.isFinite(due) || due + HOLD_GRACE_MINUTES * 60_000 >= now.getTime()) continue;
++      await doc.ref.update({
++        status: 'deposit_expired',
++        depositStatus: 'expired',
++        cancellationReason: 'Kapora süresinde ödenmedi',
++        ...touchBaseFields(SYSTEM_USER),
++      });
++      const linkId = str(data['depositLinkId']);
++      if (linkId) {
++        await this.store.doc(LINKS, linkId).get().then((l) =>
++          l.exists && ['pending', 'viewed'].includes(str(l.data()?.['status']))
++            ? l.ref.update({ status: 'expired', ...touchBaseFields(SYSTEM_USER) })
++            : undefined,
++        );
++      }
++      count++;
++    }
++    return count;
++  }
++}
+diff --git a/src/modules/payments/iyzico.provider.ts b/src/modules/payments/iyzico.provider.ts
+index b60648a..94dd611 100644
+--- a/src/modules/payments/iyzico.provider.ts
++++ b/src/modules/payments/iyzico.provider.ts
+@@ -12,6 +12,7 @@ const BASKET_NAMES: Record<PaymentSource, string> = {
+   gym_wallet_topup: 'Spor salonu cüzdan yüklemesi',
+   rentacar_reservation: 'Araç kiralama rezervasyonu',
+   diet_order: 'Beslenme danışmanlığı paketi / hediye çeki',
++  beauty_payment_link: 'Güzellik merkezi hizmet ödemesi / kapora',
+ };
+ 
+ const SANDBOX_URL = 'https://sandbox-api.iyzipay.com';
+diff --git a/src/modules/payments/payment-provider.ts b/src/modules/payments/payment-provider.ts
+index 8f5d6a6..9e0f586 100644
+--- a/src/modules/payments/payment-provider.ts
++++ b/src/modules/payments/payment-provider.ts
+@@ -1,5 +1,5 @@
+ export type PaymentProviderId = 'iyzico' | 'paytr';
+-export type PaymentSource = 'vet_sale' | 'gym_receivable' | 'saas_subscription' | 'gym_member_package' | 'gym_wallet_topup' | 'rentacar_reservation' | 'diet_order';
++export type PaymentSource = 'vet_sale' | 'gym_receivable' | 'saas_subscription' | 'gym_member_package' | 'gym_wallet_topup' | 'rentacar_reservation' | 'diet_order' | 'beauty_payment_link';
+ /** `abandoned`: superseded or expired before a result; still verifiable if paid on an old tab. */
+ export type PaymentStatus = 'initializing' | 'pending' | 'succeeded' | 'failed' | 'abandoned';
+ 
+diff --git a/src/modules/payments/payments.service.spec.ts b/src/modules/payments/payments.service.spec.ts
+index 8effd1f..b69f27d 100644
+--- a/src/modules/payments/payments.service.spec.ts
++++ b/src/modules/payments/payments.service.spec.ts
+@@ -122,6 +122,39 @@ describe('PaymentsService tenant and source boundaries', () => {
+     );
+   });
+ 
++  it('confirms a beauty online booking once its deposit link is paid and books the payment', async () => {
++    const hook = jest.fn().mockResolvedValue(undefined);
++    service.onBeautyLinkPaid(hook);
++    documents.set('tenants/tenant-a/beautyPaymentLinks/link-1', {
++      id: 'link-1', linkCode: 'ABCDEFGH23', amount: 250, paymentType: 'deposit', status: 'viewed',
++      branchId: 'br-1', customerId: 'cus-1', customerName: 'Ece Kaya', appointmentId: 'appt-1', deletedAt: null,
++    });
++    documents.set('tenants/tenant-a/beautyAppointments/appt-1', {
++      id: 'appt-1', status: 'awaiting_deposit', depositStatus: 'awaiting', depositAmount: 250, deletedAt: null,
++    });
++    documents.set('paymentSessions/bty-1', {
++      id: 'bty-1', tenantId: 'tenant-a', provider: 'iyzico', source: 'beauty_payment_link', sourceId: 'link-1',
++      amountKurus: 25000, token: 'bty-token', status: 'pending', returnOrigin: 'https://beauty.odivon.com', returnPath: '/pay/ABCDEFGH23',
++    });
++    documents.set('tenants/tenant-a/paymentReservations/beauty_payment_link_link-1', { sessionId: 'bty-1', status: 'pending' });
++    (iyzico.verifyCheckout as jest.Mock).mockResolvedValue({ status: 'succeeded', providerPaymentId: 'iyzico-77' });
++    await service.handleCallback('bty-1', 'bty-token');
++    expect(documents.get('tenants/tenant-a/beautyPaymentLinks/link-1')).toMatchObject({ status: 'paid', transactionId: 'iyzico-77', paymentSessionId: 'bty-1' });
++    expect(documents.get('tenants/tenant-a/beautyAppointments/appt-1')).toMatchObject({
++      status: 'confirmed', depositStatus: 'paid', depositPaidAmount: 250, depositPaymentId: 'bty-1',
++    });
++    expect(documents.get('tenants/tenant-a/beautyPayments/bty-1')).toMatchObject({
++      amount: 250, method: 'online', kind: 'deposit', branchId: 'br-1', appointmentId: 'appt-1',
++    });
++    expect(hook).toHaveBeenCalledWith('tenant-a', 'link-1');
++    // A repeated callback changes nothing.
++    await service.handleCallback('bty-1', 'bty-token');
++    expect(hook).toHaveBeenCalledTimes(1);
++    await expect(service.returnUrl('bty-1', 'succeeded')).resolves.toBe(
++      'https://beauty.odivon.com/pay/ABCDEFGH23?paymentSession=bty-1&status=succeeded',
++    );
++  });
++
+   it('refuses a clinic order whose amount changed after the checkout', async () => {
+     documents.set('tenants/tenant-a/dietOrders/ord-2', { id: 'ord-2', kind: 'package', amountTl: 900, status: 'awaiting_payment', deletedAt: null });
+     documents.set('paymentSessions/diet-2', {
+diff --git a/src/modules/payments/payments.service.ts b/src/modules/payments/payments.service.ts
+index b2a5ba7..83c43b3 100644
+--- a/src/modules/payments/payments.service.ts
++++ b/src/modules/payments/payments.service.ts
+@@ -81,6 +81,7 @@ function productHome(source: PaymentSource, tenantModules?: readonly string[]):
+   if (source === 'rentacar_reservation') product = 'rentacar';
+   else if (source === 'vet_sale') product = 'vet';
+   else if (source === 'diet_order') product = 'diet';
++  else if (source === 'beauty_payment_link') product = 'beauty';
+   else if (source === 'saas_subscription') product = pricingProduct(tenantModules) ?? 'gym';
+   return PRODUCT_HOME[product] ?? PRODUCT_HOME['gym']!;
+ }
+@@ -102,6 +103,8 @@ export class PaymentsService {
+   private readonly providers: Map<PaymentProviderId, PaymentProvider>;
+   /** Set by the diet module: e-mails the buyer once a website order is paid by card. */
+   private dietOrderPaidHook: ((tenantId: string, orderId: string) => Promise<void>) | null = null;
++  /** Set by the beauty module: confirmation SMS once a deposit / payment link is paid. */
++  private beautyLinkPaidHook: ((tenantId: string, linkId: string) => Promise<void>) | null = null;
+   /** Called after a live SaaS payment activated a subscription (e.g. diet referral rewards). */
+   private readonly saasActivatedHooks: SaasActivatedHook[] = [];
+ 
+@@ -123,6 +126,10 @@ export class PaymentsService {
+     this.dietOrderPaidHook = hook;
+   }
+ 
++  onBeautyLinkPaid(hook: (tenantId: string, linkId: string) => Promise<void>) {
++    this.beautyLinkPaidHook = hook;
++  }
++
+   onSaasActivated(hook: SaasActivatedHook) {
+     this.saasActivatedHooks.push(hook);
+   }
+@@ -296,6 +303,63 @@ export class PaymentsService {
+     });
+   }
+ 
++  /**
++   * Card payment for a beauty salon payment link (`/pay/<code>`: a deposit for an online booking,
++   * or a link staff sent). Runs in the salon's tenant context; the amount comes from the stored
++   * link, never from the visitor. Money goes to the salon's own iyzico account.
++   */
++  async createBeautyLinkCheckout(input: {
++    linkId: string;
++    buyer: { name: string; phone: string; email?: string };
++    ip: string;
++    origin?: string;
++    returnPath: string;
++  }) {
++    const tenantId = this.tenant.getTenantId();
++    const snapshot = await this.firebase.db.doc(`${tenantCollectionPath(tenantId, 'beautyPaymentLinks')}/${input.linkId}`).get();
++    const link = snapshot.data();
++    if (!link || link.deletedAt || !['pending', 'viewed'].includes(String(link.status))) {
++      throw new AppException(ErrorCode.FINANCE_INVALID, 'Bu ödeme bağlantısı ödemeye açık değil.');
++    }
++    if (link.expiresAt && Date.parse(String(link.expiresAt)) < Date.now()) {
++      throw new AppException(ErrorCode.FINANCE_INVALID, 'Ödeme bağlantısının süresi doldu.');
++    }
++    const amountKurus = Math.round(Number(link.amount ?? 0) * 100);
++    if (!Number.isFinite(amountKurus) || amountKurus <= 0) throw new AppException(ErrorCode.FINANCE_INVALID, 'Ödenecek tutar bulunamadı.');
++    const [name, ...rest] = input.buyer.name.trim().split(/\s+/);
++    const digits = input.buyer.phone.replace(/\D/g, '').slice(-10);
++    const buyer: Buyer = {
++      name: name || 'Müşteri',
++      surname: rest.join(' ') || name || 'Müşteri',
++      // iyzico requires an identity number; online buyers use the documented placeholder.
++      identityNumber: '11111111111',
++      email: input.buyer.email || 'odeme@odivon.com',
++      gsmNumber: digits.length === 10 ? `+90${digits}` : '+905000000000',
++      address: 'Türkiye',
++      city: 'Istanbul',
++      country: 'Turkey',
++    };
++    return this.startCheckout({
++      source: 'beauty_payment_link', sourceId: input.linkId, amountKurus, buyerId: `beauty-link-${input.linkId}`, userId: null,
++      buyer, ip: input.ip, origin: input.origin, returnPath: input.returnPath,
++    });
++  }
++
++  /** Customer's view of a beauty link payment (status only), scoped to the salon's tenant. */
++  async beautyLinkSession(id: string) {
++    const session = await this.getSessionForTenant(id);
++    if (session.source !== 'beauty_payment_link') throw new AppException(ErrorCode.INVALID_STATUS, 'Payment session was not found');
++    return { id: session.id, status: session.status, amountKurus: session.amountKurus, linkId: session.sourceId, mode: session.mode ?? null };
++  }
++
++  /** "Check again" for a beauty link payment that is still pending (iyzico retrieve by token). */
++  async reconcileBeautyLink(id: string) {
++    const session = await this.getSessionForTenant(id);
++    if (session.source !== 'beauty_payment_link') throw new AppException(ErrorCode.INVALID_STATUS, 'Payment session was not found');
++    if (session.token && session.status === 'pending') await this.handleCallback(id, session.token).catch(() => undefined);
++    return this.beautyLinkSession(id);
++  }
++
+   /** Visitor's view of a website payment (status only), scoped to the clinic's tenant. */
+   async dietOrderSession(id: string) {
+     const session = await this.getSessionForTenant(id);
+@@ -384,7 +448,7 @@ export class PaymentsService {
+       url.searchParams.set('status', outcome);
+       return url.toString();
+     }
+-    if (session.source === 'diet_order') {
++    if (session.source === 'diet_order' || session.source === 'beauty_payment_link') {
+       const url = new URL(`${session.returnOrigin ?? productHome(session.source)}${session.returnPath ?? '/'}`);
+       url.searchParams.set('paymentSession', id);
+       url.searchParams.set('status', outcome);
+@@ -514,8 +578,10 @@ export class PaymentsService {
+     let applied = false;
+     let saasOutcome: { activated: boolean; periodEndsAt?: string; payment?: SaasActivatedPayment } | null = null;
+     let dietPaid: { tenantId: string; orderId: string } | null = null;
++    let beautyPaid: { tenantId: string; linkId: string } | null = null;
+     await this.firebase.db.runTransaction(async (tx) => {
+       dietPaid = null;
++      beautyPaid = null;
+       const lock = this.firebase.db.doc(`tenants/${session.tenantId}/paymentReservations/${session.source}_${session.sourceId}`);
+       const orderRef = session.source === 'saas_subscription'
+         ? this.firebase.db.doc(`tenants/${session.tenantId}/paymentSaasOrders/${session.sourceId}`) : null;
+@@ -534,6 +600,12 @@ export class PaymentsService {
+       const dietOrderRef = verified.status === 'succeeded' && current.source === 'diet_order' && !current.fulfilledAt
+         ? this.firebase.db.doc(`${tenantCollectionPath(current.tenantId, TENANT_COLLECTION.dietOrders)}/${current.sourceId}`) : null;
+       const dietOrder = dietOrderRef ? (await tx.get(dietOrderRef)).data() : undefined;
++      const beautyLinkRef = verified.status === 'succeeded' && current.source === 'beauty_payment_link' && !current.fulfilledAt
++        ? this.firebase.db.doc(`${tenantCollectionPath(current.tenantId, 'beautyPaymentLinks')}/${current.sourceId}`) : null;
++      const beautyLink = beautyLinkRef ? (await tx.get(beautyLinkRef)).data() : undefined;
++      const beautyApptRef = beautyLink && typeof beautyLink.appointmentId === 'string' && beautyLink.appointmentId
++        ? this.firebase.db.doc(`${tenantCollectionPath(current.tenantId, 'beautyAppointments')}/${beautyLink.appointmentId}`) : null;
++      const beautyAppt = beautyApptRef ? (await tx.get(beautyApptRef)).data() : undefined;
+       if (fulfil) {
+         renewedMember = (await fulfillGymPayment(this.firebase.db, tx, current, verified.providerPaymentId)).renewedMember;
+       }
+@@ -637,6 +709,42 @@ export class PaymentsService {
+           dietPaid = { tenantId: current.tenantId, orderId: current.sourceId };
+         }
+       }
++      if (beautyLinkRef) {
++        if (!beautyLink || Math.round(Number(beautyLink.amount ?? 0) * 100) !== current.amountKurus) {
++          throw new AppException(ErrorCode.FINANCE_INVALID, 'Ödeme bağlantısı tutarı doğrulanamadı.');
++        }
++        if (beautyLink.status !== 'paid') {
++          const amount = current.amountKurus / 100;
++          const isDeposit = beautyLink.paymentType === 'deposit';
++          tx.update(beautyLinkRef, {
++            status: 'paid', paidAt: at, paymentMethod: 'Kredi / banka kartı (iyzico)', transactionId: verified.providerPaymentId,
++            paymentSessionId: id, mode: current.mode ?? 'sandbox', updatedAt: at, updatedBy: 'system:payments',
++          });
++          // The salon's payment ledger: same collection as cash-desk payments, method `online`.
++          tx.set(this.firebase.db.doc(`${tenantCollectionPath(current.tenantId, 'beautyPayments')}/${id}`), {
++            id, branchId: beautyLink.branchId ?? null, customerId: beautyLink.customerId ?? null,
++            customerName: beautyLink.customerName ?? null, appointmentId: beautyLink.appointmentId ?? null,
++            amount, method: 'online', status: 'paid', tip: 0, kind: isDeposit ? 'deposit' : String(beautyLink.paymentType ?? 'custom'),
++            paymentLinkId: current.sourceId, providerPaymentId: verified.providerPaymentId, mode: current.mode ?? 'sandbox',
++            createdAt: at, createdBy: 'system:payments', updatedAt: at, updatedBy: 'system:payments', deletedAt: null,
++          });
++          if (beautyApptRef && beautyAppt && !beautyAppt.deletedAt) {
++            const status = String(beautyAppt.status ?? '');
++            const waiting = status === 'awaiting_deposit' || status === 'deposit_expired';
++            tx.update(beautyApptRef, {
++              depositStatus: status === 'cancelled' ? 'refund_due' : 'paid',
++              depositPaidAmount: amount,
++              depositPaidAt: at,
++              depositPaymentId: id,
++              ...(status === 'cancelled' ? { depositRefundAmount: amount } : {}),
++              ...(waiting ? { status: 'confirmed', confirmedAt: at } : {}),
++              updatedAt: at,
++              updatedBy: 'system:payments',
++            });
++          }
++          beautyPaid = { tenantId: current.tenantId, linkId: current.sourceId };
++        }
++      }
+       if (verified.status === 'succeeded' && current.source === 'rentacar_reservation' && !current.fulfilledAt) {
+         const reservationRef = this.firebase.db.doc(`${tenantCollectionPath(current.tenantId, TENANT_COLLECTION.rentReservations)}/${current.sourceId}`);
+         const reservationSnapshot = await tx.get(reservationRef);
+@@ -656,7 +764,7 @@ export class PaymentsService {
+         status: verified.status === 'pending' ? current.status : verified.status,
+         providerPaymentId: verified.providerPaymentId,
+         ...(verified.status === 'pending' ? { reviewPending: true } : {}),
+-        ...(fulfil || dietOrderRef || (verified.status === 'succeeded' && current.source === 'rentacar_reservation') ? { fulfilledAt: at } : {}),
++        ...(fulfil || dietOrderRef || beautyLinkRef || (verified.status === 'succeeded' && current.source === 'rentacar_reservation') ? { fulfilledAt: at } : {}),
+         ...(providerResult ? { providerResult } : {}),
+         updatedAt: at,
+       });
+@@ -667,6 +775,8 @@ export class PaymentsService {
+     if (applied) await this.logResult(id, session, verified, saasOutcome, providerResult);
+     const paidOrder = dietPaid as { tenantId: string; orderId: string } | null;
+     if (paidOrder && this.dietOrderPaidHook) await this.dietOrderPaidHook(paidOrder.tenantId, paidOrder.orderId).catch(() => undefined);
++    const paidLink = beautyPaid as { tenantId: string; linkId: string } | null;
++    if (paidLink && this.beautyLinkPaidHook) await this.beautyLinkPaidHook(paidLink.tenantId, paidLink.linkId).catch(() => undefined);
+     const activated = saasOutcome as { activated: boolean; payment?: SaasActivatedPayment } | null;
+     if (applied && activated?.activated && activated.payment) {
+       for (const hook of this.saasActivatedHooks) {
+-- 
+2.43.0
+
